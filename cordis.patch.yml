@@ -1,0 +1,9 @@
+# dsh-ops-ultra — bundle patch layer
+#
+# Carrier bundle: the package's own host half (lib/index.js) registers the
+# ultra_* tools directly through ctx.inject(["tools"]). No child process,
+# no port, no extra MCP bridge.
+- insert:
+    - id: ops-ultra
+      name: dsh-ops-ultra
+      disabled: false

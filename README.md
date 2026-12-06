@@ -1,0 +1,134 @@
+# dsh-ops-ultra
+
+给 DeepSeekRuntime 补手脚：**结构化代码操作、数据库、归档、文档、OCR、剪贴板、通知**，外加一层**跨工具写入治理**（写者锁 + 审计 + 自检）。
+
+零常驻进程 —— 不拉起 MCP 子进程、不占端口、不重复 OPS 已有的文件与终端原语。
+
+## 为什么还需要它
+
+DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理做得很扎实。实测下来还剩四类缺口：
+
+1. **结构化**：只有文本匹配，找不出「同一个表达式出现在条件两侧」这类 AST 形态，也没法按语法树批量改写；
+2. **数据**：没有数据库查询、归档打包解压、哈希校验；
+3. **文档**：Office 与 PDF 的正文、图片里的文字，都还得人工搬运；
+4. **治理**：多个写入方（OPS、VS Code 桥、外部脚本）改同一个文件时没有任何协调机制 —— 这是真实发生过的数据丢失路径，不是理论风险。
+
+`dsh-ops-ultra` 只补这四类。凡是 OPS 已经做得更好的（批量文件、长任务构建、大输出、全局搜索），它不重复造。
+
+## 15 个工具
+
+| 工具 | 能力 | 依赖 |
+|---|---|---|
+| `ultra_search` | AST 结构化搜索：`$A && $A`、`$A.bar($$$ARGS)` | ast-grep（缺失时降级为 ripgrep 文本搜索并标注） |
+| `ultra_rewrite` | AST 结构化重写，默认 dry-run，`confirm:true` 才落盘 | ast-grep |
+| `ultra_git` | status/log/diff/blame/branch/show/conflict/stash/remote/tag 一次拿到结构化结果 | git |
+| `ultra_http` | HTTP 探测：状态码、重定向、响应头、耗时 | Node 内置 fetch |
+| `ultra_net` | 监听端口与占用进程、host:port 连通性探测 | netstat / ss |
+| `ultra_db` | SQLite：列表、看列、只读查询、带确认的写入 | Node 内置 `node:sqlite` |
+| `ultra_archive` | 归档列成员、解压（默认拦 zip-slip 越界）、打包 | 系统自带 tar |
+| `ultra_hash` | 文件或字符串的 md5/sha1/sha256/sha512 | Node 内置 crypto |
+| `ultra_doc` | 抽取 docx 段落表格、xlsx 单元格、pptx 文本、pdf 每页 | 本机 python + 对应包 |
+| `ultra_ocr` | 图片文字识别，默认中英双语 | tesseract |
+| `ultra_clip` | 系统剪贴板读写，中文走 UTF-8 base64 通道 | PowerShell |
+| `ultra_notify` | 系统通知气泡，用于长任务结束提醒 | PowerShell |
+| `ultra_lock` | 文件级写者锁：改同一文件前先登记，避免互相覆盖 | 无 |
+| `ultra_audit` | 查询本插件写操作的 JSONL 记录 | 无 |
+| `ultra_doctor` | 后端工具链矩阵：哪些可用、缺什么、怎么装 | 无 |
+
+参数名、返回值都是稳定的；缺后端时返回 `ok:false` 加安装建议，不抛异常、不中断对话。
+
+## 安装
+
+### 方式一：注册成 profile bundle（推荐）
+
+把本包放进 DSH profile 的依赖与 bundle 列表：
+
+```json
+{
+  "dependencies": {
+    "dsh-ops-ultra": "link:/absolute/path/to/ops-ultra"
+  },
+  "dsh": {
+    "profile": {
+      "bundles": ["...", "dsh-ops-ultra"]
+    }
+  }
+}
+```
+
+### 方式二：只挂一行 patch
+
+如果只想手动接入，在本 profile 的 `cordis.patch.yml` 追加：
+
+```yaml
+- insert:
+    - id: ops-ultra
+      name: dsh-ops-ultra
+      disabled: false
+```
+
+两种方式都需要重启 DeepSeekRuntime，工具出现在 `ultra_*` 命名空间下。
+
+## 写入治理（这是它和别的工具包最大的区别）
+
+### 写者锁
+
+```text
+ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-a" }
+→ { state: "acquired", holder: {...} }
+
+ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
+→ { state: "busy", holder: { owner: "agent-a", ttlSec: 600 } }
+```
+
+锁文件落在 `<项目>/.ops-ultra/locks/`，带 TTL，过期可被抢占。**它的边界必须说清楚**：锁只在自愿遵守者之间有效，它拦不住不查锁的写入方。想要真正防覆盖，得配合下面的读取时校验。
+
+### 审计
+
+所有写类工具（rewrite / db / archive / clip / doc）自动往 `<项目>/.ops-ultra/audit.jsonl` 追加一条记录：时间、工具、动作、路径、结果、耗时。`ultra_audit` 可查询、可按工具或路径过滤。出问题时这是唯一能回答「谁在什么时候改了这个文件」的证据链。
+
+### 和 VS Code 桥并存时的规则
+
+如果同时挂了 vscode-agent-bridge，遵守三条就不会丢数据：
+
+1. 同一个文件不要既用 OPS 写、又用桥的 `apply_edit` 写；
+2. 桥读完文件后先看 `diskChanged`，为真就先 `revert_file` 再改；
+3. 跨工具改同一文件前，`ultra_lock status` 看一眼有没有人在写。
+
+## 与外部生态的关系
+
+这个包不试图吞掉所有 MCP server —— 那会引入几十个常驻子进程和无休止的工具重名。它只做「零进程、必装、和 OPS 不重叠」的那部分；其余能力按需外挂。
+
+各类别的精选结论（完整 138 项矩阵见 [docs/ecosystem.md](docs/ecosystem.md)）：
+
+| 类别 | 值得外挂的项目 | 说明 |
+|---|---|---|
+| 代码语义 | oraios/serena (31,991★) | LSP 引用图与跨文件重命名，DSH 只有文本 grep |
+| 结构化搜索 | ast-grep/ast-grep (16,910★) | 本包已直接调用它的 CLI，不必再装 MCP 封装 |
+| 版本控制 | cyanheads/git-mcp-server | worktree、rebase、cherry-pick 这类易错操作 |
+| 浏览器 | ChromeDevTools/chrome-devtools-mcp (60,975★) | 需要真实浏览器交互时；静态抓取用 `web_fetch` 就够 |
+| 桌面 GUI | CursorTouch/Windows-MCP | 本机桌面自动化，DSH 侧已有同类桥 |
+| 数据库 | bytebase/dbhub | 多引擎；本包只覆盖 SQLite |
+| 沙箱 | e2b-dev/E2B (15,144★) | 需要可丢弃执行域时 |
+| 调试 | duty1g/x64dbg-mcp-server | 动态调试；与静态逆向互补 |
+| 文档 | microsoft/markitdown (199,936★) | 格式覆盖最广；本包只覆盖常见四类 |
+| 图像 | openclaw/Peekaboo | 主动截屏与视觉理解 |
+| 安全 | snyk/agent-scan | 扫 agent 配置、MCP server 与 skill |
+
+## 设计原则
+
+- **零常驻**：所有能力都是一次性子进程调用，用完即退，DSH 启动时间不受影响；
+- **失败降级**：缺 ast-grep 就退回 ripgrep、缺 tesseract 就给安装命令，绝不抛异常打断对话；
+- **诚实边界**：锁拦不住不查锁的人、OCR 依赖外部引擎、审计只记录本插件自己的操作 —— 这些限制写在文档里，不藏在实现里；
+- **不重复 OPS**：批量文件、长任务、大输出、全局搜索继续用 `ops_*`，本包不插手。
+
+## 开发
+
+```bash
+npm test        # 22 项断言：执行器、能力探测、AST、git、网络、数据库、归档、锁、审计、文档
+npm run check   # 语法检查
+```
+
+## 许可
+
+MIT
