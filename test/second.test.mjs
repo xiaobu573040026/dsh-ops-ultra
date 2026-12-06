@@ -5,7 +5,8 @@ import path from "node:path";
 import { dbAction, archiveAction, hashAction, isInside } from "../lib/tools/data.js";
 import { lockAction, auditAction } from "../lib/tools/govern.js";
 import { docExtract } from "../lib/tools/desk.js";
-import { structuredSearch } from "../lib/tools/sense.js";
+import { structuredSearch, structuredRewrite } from "../lib/tools/sense.js";
+import { gitAction } from "../lib/tools/git.js";
 import { run } from "../lib/core/exec.js";
 
 const TMP = path.resolve(".tmp-second");
@@ -39,6 +40,40 @@ test("sense: 无匹配不算失败（ast-grep 退出码 1）", async () => {
   const r = await structuredSearch({ pattern: "zzz_no_such_symbol_$A", path: path.resolve("lib"), limit: 5 });
   assert.equal(r.ok, true, JSON.stringify(r));
   assert.equal(r.matchCount, 0);
+});
+
+function assertLossless(value, where = "root") {
+  if (value === undefined) throw new Error("undefined at " + where);
+  if (typeof value === "function") throw new Error("function at " + where);
+  if (typeof value === "bigint") throw new Error("bigint at " + where);
+  if (value === null || typeof value !== "object") return;
+  if (Array.isArray(value)) { value.forEach((v, i) => assertLossless(v, where + "[" + i + "]")); return; }
+  for (const [k, v] of Object.entries(value)) assertLossless(v, where + "." + k);
+}
+
+test("宿主约束：所有工具返回值必须是无损 JSON（不含 undefined）", async () => {
+  setup();
+  const db = path.join(TMP, "lossless.db");
+  const results = {
+    git: await gitAction({ action: "status", cwd: process.cwd() }),
+    search: await structuredSearch({ pattern: "zzz_none", path: path.resolve("lib"), limit: 2 }),
+    rewrite: await structuredRewrite({ pattern: "zzz_none", replacement: "x", path: path.resolve("lib") }),
+    dbExec: await dbAction({ action: "exec", db, sql: "CREATE TABLE t(a); INSERT INTO t VALUES(1);", confirm: true }),
+    hash: await hashAction({ text: "abc" }),
+  };
+  for (const [name, value] of Object.entries(results)) {
+    try { assertLossless(value, name); } catch (e) { assert.fail(name + ": " + e.message); }
+  }
+});
+
+test("db: exec 支持多语句（DDL + INSERT 一次执行）", async () => {
+  setup();
+  const db = path.join(TMP, "multi.db");
+  const r = await dbAction({ action: "exec", db, sql: "CREATE TABLE m(id INTEGER); INSERT INTO m VALUES (7);", confirm: true });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.statements, 2);
+  const q = await dbAction({ action: "query", db, sql: "SELECT id FROM m" });
+  assert.equal(q.rows[0].id, 7);
 });
 
 test("db: 新建库、建表、列表、查询、拒绝无 confirm 的写", async () => {
