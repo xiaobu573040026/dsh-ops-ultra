@@ -45,6 +45,37 @@ DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理�
 
 参数名、返回值都是稳定的；缺后端时返回 `ok:false` 加安装建议，不抛异常、不中断对话。
 
+## 三个真实排查场景
+
+### 为什么这个进程找不到 rg
+
+同一个命令在 shell 里能跑、在智能体进程里报 missing —— 两个进程的 PATH 不同，这是实测过的。
+
+```
+ultra_env({ probe: ["rg", "ast-grep", "git"] })
+```
+
+返回每条 PATH 目录是否存在、里面有多少可执行文件，以及每个命令命中的绝对路径。命中的目录不在 PATH 里时，把它补进去，或者直接改用绝对路径。
+
+### CRLF 污染与带 BOM 的 JSON
+
+Windows 上最常见的静默破坏：编辑器把整个仓库的 LF 改成 CRLF，diff 全红；或者 JSON 带 BOM，解析器报 Unexpected token。
+
+```
+ultra_encoding({ action: "inspect", path: "src" })
+ultra_encoding({ action: "convert", path: "a.json", to: "lf", confirm: true })
+```
+
+inspect 汇总多少文件混合换行、多少带 BOM、多少非 UTF-8；convert 只接单个文件，写盘前自动备份，非 UTF-8 一律拒绝改写，不会把 GBK 文件按 UTF-8 写坏。
+
+### 改这个文件会影响谁
+
+```
+ultra_graph({ path: "src" })
+```
+
+输出仓库内文件之间的 import 边、循环依赖、无人引用的孤儿文件、被引用最多的枢纽文件，以及按包统计的外部依赖。只读源码，不执行、不装依赖。
+
 ## 安装
 
 ### 方式一：注册成 profile bundle（推荐）
@@ -133,7 +164,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 84 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含 23 项针对已修缺陷的回归
+npm test        # 93 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含 23 项针对已修缺陷的回归
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
 npm run smoke:all  # 23 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）

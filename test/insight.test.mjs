@@ -81,6 +81,83 @@ test("encoding: 非 UTF-8 拒绝改写，不产生半截文件", () => {
   assert.ok(fs.readFileSync(f).equals(raw), "拒绝后原文件必须一字不动");
 });
 
+test("encoding: 转 utf16le 一律带 BOM，且能被 TextDecoder 原样读回", () => {
+  const dir = mkTmp("enc4");
+  const f = path.join(dir, "u8.txt");
+  fs.writeFileSync(f, Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from("中文\nok\n", "utf8")]));
+  const r = encodingAction({ action: "convert", path: f, encoding: "utf16le", confirm: true });
+  assert.equal(r.ok, true);
+  assert.equal(r.applied, true);
+  assert.equal(r.to.bom, "utf16le");
+  const raw = fs.readFileSync(f);
+  assert.equal(raw[0], 0xff);
+  assert.equal(raw[1], 0xfe);
+  assert.equal(new TextDecoder("utf-16le").decode(raw.subarray(2)), "中文\nok\n");
+});
+
+test("encoding: utf16le 转回 utf8 时去掉 BOM，不残留 0xFF 0xFE", () => {
+  const dir = mkTmp("enc5");
+  const f = path.join(dir, "u16.txt");
+  fs.writeFileSync(f, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("hi\n", "utf16le")]));
+  const r = encodingAction({ action: "convert", path: f, encoding: "utf8", confirm: true });
+  assert.equal(r.applied, true);
+  assert.equal(r.to.bom, null);
+  assert.equal(fs.readFileSync(f, "utf8"), "hi\n");
+});
+
+test("encoding: 工作区外的路径默认拒绝改写，allowOutside 才放行", () => {
+  const outside = path.resolve(process.cwd(), "..", ".tmp-outside-enc-" + process.pid + ".txt");
+  fs.writeFileSync(outside, "a\r\n");
+  try {
+    const r = encodingAction({ action: "convert", path: outside, to: "lf", confirm: true });
+    assert.equal(r.ok, false);
+    assert.match(String(r.reason), /工作区外/);
+    assert.equal(fs.readFileSync(outside, "utf8"), "a\r\n", "拒绝后原文件不得改动");
+    const ok = encodingAction({ action: "convert", path: outside, to: "lf", confirm: true, allowOutside: true });
+    assert.equal(ok.applied, true);
+    assert.equal(fs.readFileSync(outside, "utf8"), "a\n");
+  } finally {
+    fs.rmSync(outside, { force: true });
+  }
+});
+
+test("encoding: UTF-16LE 的 CRLF 不被判成 mixed", () => {
+  const dir = mkTmp("enc6");
+  const f = path.join(dir, "u16crlf.txt");
+  fs.writeFileSync(f, Buffer.concat([Buffer.from([0xff, 0xfe]), Buffer.from("a\r\nb\r\n", "utf16le")]));
+  const r = encodingAction({ action: "inspect", path: f });
+  const one = r.files[0];
+  assert.equal(one.encoding, "utf16le");
+  assert.equal(one.eol, "crlf");
+  assert.equal(one.mixed, false);
+  assert.equal(one.crlf, 2);
+  assert.equal(one.lf, 0);
+  assert.equal(one.lines, 2);
+});
+
+test("encoding: 同一秒内二次转换不会覆盖上一次的备份", () => {
+  const dir = mkTmp("enc7");
+  const f = path.join(dir, "twice.txt");
+  fs.writeFileSync(f, "a\r\n");
+  const r1 = encodingAction({ action: "convert", path: f, to: "lf", confirm: true });
+  const r2 = encodingAction({ action: "convert", path: f, to: "crlf", confirm: true });
+  assert.notEqual(r1.backup, r2.backup);
+  assert.equal(fs.readFileSync(r1.backup, "utf8"), "a\r\n");
+  assert.equal(fs.readFileSync(r2.backup, "utf8"), "a\n");
+});
+
+test("encoding: 大文件只采样头部，标出 sampled 与真实字节数", () => {
+  const dir = mkTmp("enc8");
+  const f = path.join(dir, "big.txt");
+  fs.writeFileSync(f, "x\n".repeat(200000));
+  const r = encodingAction({ action: "inspect", path: f });
+  const one = r.files[0];
+  assert.equal(one.sampled, true);
+  assert.ok(one.sampleBytes <= 256 * 1024);
+  assert.equal(one.bytes, 400000);
+  assert.equal(r.summary.sampled, 1);
+});
+
 test("graph: 内部边、环、外部包、孤儿都被识别", () => {
   const dir = mkTmp("graph");
   fs.writeFileSync(path.join(dir, "a.js"), "import b from './b.js';\nexport const x = 1;\n");
@@ -95,6 +172,37 @@ test("graph: 内部边、环、外部包、孤儿都被识别", () => {
   assert.ok(r.cycleCount >= 1, "a→b→c→a 应被识别为环");
   assert.ok(r.external.some((e) => e.pkg === "lodash"));
   assert.ok(r.orphans.includes("d.js"), "d.js 无人引用，应列为孤儿");
+});
+
+test("graph: 工作区外的目录默认拒绝，allowOutside 才分析", () => {
+  const outside = path.resolve(process.cwd(), "..");
+  const r = graphAction({ path: outside, limit: 10 });
+  assert.equal(r.ok, false);
+  assert.match(String(r.reason), /工作区外/);
+});
+
+test("graph: 超过 1MB 的文件被跳过并在 note 里如实报告", () => {
+  const dir = mkTmp("graph2");
+  fs.writeFileSync(path.join(dir, "a.js"), "import b from './b.js';\n");
+  fs.writeFileSync(path.join(dir, "b.js"), "export default 1;\n");
+  fs.writeFileSync(path.join(dir, "huge.js"), "//" + "x".repeat(1024 * 1024 + 10));
+  const r = graphAction({ path: dir });
+  assert.equal(r.ok, true);
+  assert.equal(r.skippedLarge, 1);
+  assert.match(String(r.note), /1MB/);
+});
+
+test("graph: 超过 12 层的环不被静默忽略，用 depthLimited 标出来", () => {
+  const dir = mkTmp("graph3");
+  const N = 15;
+  for (let i = 0; i < N; i += 1) {
+    const next = (i + 1) % N;
+    fs.writeFileSync(path.join(dir, "n" + i + ".js"), "import n" + next + " from './n" + next + ".js';\n");
+  }
+  const r = graphAction({ path: dir });
+  assert.equal(r.ok, true);
+  assert.equal(r.cycleCount, 0, "15 层环超过深度限制，不应被算出来");
+  assert.equal(r.depthLimited, true, "但必须显式标出可能漏检");
 });
 
 test("graph: python 的相对导入与绝对导入分别归类", () => {
