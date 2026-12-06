@@ -164,7 +164,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 93 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含 23 项针对已修缺陷的回归
+npm test        # 102 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含针对已修缺陷的回归
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
 npm run smoke:all  # 23 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）

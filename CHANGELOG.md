@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.2.7 — 2026-12-07
+
+第二次审查后的语义版：不只是「能跑」，而是让结论本身可信 —— 幽灵依赖边、编码误判、遍历偏置逐条修掉。
+
+### 修复
+- **依赖图把注释和字符串里的 import 当成真实依赖**（幽灵边）：`// import x from './y'`、块注释、字符串字面量、Python docstring 都会凭空造出一条边，连带把干净的仓库报成有循环、有未解析。新增单遍状态机把注释与字符串内容替换成**等长空格**后再匹配（索引不变，行号仍按原文算），覆盖 JS 的 `//`、`/* */`、单/双引号（含转义）、模板串，以及 Python 的 `#` 与三引号。
+- **行号计算是 O(imports × 文件行数)**：每条 import 都从文件头重数一遍。改为开始时一次建行首偏移表 + 二分查找：200 条 import 的 219KB 文件从 197.3 ms 降到 6.4 ms。
+- **`from . import a, b` 整段丢弃**：这条语句原来只产生一条指回 `__init__.py` 的边，逗号后的子模块名全丢。现在按名字展开 `.a` / `.b` 边（去括号、剥 `as`、校验标识符），并用 `optional:true` 让包内符号解析失败时不计入 `unresolved`。点数语义（`.` 当前包、`..` 上一级）核对 CPython 行为后确认原本正确，未改。
+- **UTF-32 文件被当 UTF-16 解**：`FF FE 00 00` 会先命中 UTF-16LE 的 `FF FE`，解出 U+0000 开头的乱码。BOM 判定改为 UTF-32 优先；`convert` 对 UTF-32 明确拒绝改写（强行按 UTF-16 写会破坏字节序）。
+- **二进制判定看不住真实图片**：原阈值「NUL 占比 > 10%」对真实 PNG（NUL 约 0.4%）无效。改为三路：常见魔数（PNG/JPEG/GIF/ZIP/PDF/ELF/7z/gzip/bzip2/xz）｜ NUL > 2% ｜ NUL+C0 控制符 > 5%，且 UTF-16/32 跳过比例判定（这些编码里 0x00 是正常高位字节）。
+- **`ultra_encoding` 的 inspect 与 convert 各读一遍文件**：两次读之间文件可能被改（TOCTOU），且 convert 用的是相对宽松的第二套判定。改为 convert 全文只读一次、与 inspect 共用同一份 `inspectBuffer`。
+- **只改行尾时会把 UTF-16BE 悄悄转成 LE**：原来凡是 UTF-16 输出都按 LE 写（BOM 换成 `FF FE`）。现在保留源字节序，BE 写 `FE FF` 并交换字节；`encodeUtf16` 的 endian 判定补上 `be` 别名（此前传 `be` 不交换，测试解出 `愀਀戀਀`）。
+- **目录遍历是深度优先，样本严重偏置**：`limit` 卡在 2000 个文件时，深度优先会把名额全给最深的一条链。改广度优先；点目录默认跳过（保留 `.github`/`.storybook`/`.config` 这类放源码的），读不了的目录在 `skipped` 里如实上报而不是静默跳过。
+- **`ultra_env` 的 PATH 探测是 20×200×6 次 stat**：每个 probe 遍历每个 PATH 目录、每个扩展名。改为每目录 `readdirSync` 一次建索引表，命中后才 stat；目录条目数超过 2000 即停并标 `capped`（不再把 System32 几千条读进内存）。
+- **`ultra_env` 把 `.ps1` 当可执行**：实际调用会失败。改为遵从 `PATHEXT`（默认 `.COM;.EXE;.BAT;.CMD`），支持 `$VAR` / `%VAR%` 展开、带引号的 PATH 段保留原文、绝对路径 probe 直查不拼 PATH。
+- **`ultra_env` 默认把家目录与 AppData 全路径写进返回值**：现在默认只报 `{set, chars}`，`verbose:true` 才给全路径；新增 `processCwd` 与 `cwd` 同值并列，避免读者把插件进程目录当工作区。
+- **`safeTool` 只在根 ctx 上找宿主服务**：`workingDirectory` / `sandboxPolicy` 若挂在 scoped 容器上会恒取不到，所有工具的相对路径静默退回进程 cwd。改为 scoped 优先、根 ctx 兜底。异常返回新增 `errorCode` 与 `stackTop`，能区分「工具抛错」与「业务失败」。
+
+### 测试
+- **102 项断言全过**（新增 9 项：魔数判 PNG、UTF-32 识别与拒绝、UTF-16BE 保留字节序、截断必须带 note、点目录策略、env 绝对路径 probe、env 默认脱敏、注释/字符串不产生幽灵边、真实相对导入解析为内部边）。
+- `npm run smoke:all`：23 个工具 **20 PASS / 2 预期不可用 / 1 跳过 / 0 失败**。
+
+### 已知局限
+- 依赖图不识别正则字面量：含 import 字样的正则体内容会被当代码，正则里的 `//`、`/*` 还会被当注释吞掉该行剩余内容。JSX 里的撇号与 Python f-string 的同种引号嵌套也可能提前收尾。已写进 `work/refs/graph-semantics.md` —— 属于词法级缺失，取向是宁可少报边也不误报。
+- `ultra_encoding` 的 inspect 与 `ultra_graph` 仍是同步 IO（见 0.2.6 的取舍说明）。
+
 ## 0.2.6 — 2026-12-07
 
 代码审查后的加固版：把审查发现的写盘边界、编码判定与内存上限逐条修掉。
