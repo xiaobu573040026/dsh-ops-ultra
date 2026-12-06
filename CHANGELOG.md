@@ -1,5 +1,18 @@
 # 更新日志
 
+## 0.2.4 — 2026-12-07
+
+基准目录修复版：工具的相对路径不再落到 DSH profile 目录。
+
+### 修复
+- **插件进程的 cwd 不是用户的工作区**：DSH 以 `~/.dsh/profiles/desktop` 为 cwd 加载插件，`ultra_regex` / `ultra_json` / `ultra_watch` / `ultra_git` 等用相对路径时全部指向错误位置（实测报 `...\.dsh\profiles\desktop\projects\ops-ultra\...` 不存在）。
+- 改为每次调用向宿主取根：`workingDirectory`（跟随用户 cd）→ `sandboxPolicy.workspaceRoot` → `process.cwd()` 三级兜底，用 `AsyncLocalStorage` 传给工具内部；`ultra_doctor` 回显当前 `baseDir` 便于自查。
+- 7 个模块里共 15 处 `process.cwd()` 全部替换（lock / audit / govern / sense / structured / regex / git）。
+
+### 测试
+- **77 项断言全过**（新增 6 项基准目录回归：注入生效、绝对 cwd 优先、async 传递、异常后还原、错误信息指向注入的根、doctor 回显）。
+- `npm run smoke` 真机通过：caps 检出 node/python/git/rg/ast-grep/tar。
+
 ## 0.2.3 — 2026-12-06
 
 验证闭环版：在宿主重启之前就能证明 20 个工具都能产出结构化结果。
