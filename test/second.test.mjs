@@ -5,6 +5,7 @@ import path from "node:path";
 import { dbAction, archiveAction, hashAction, isInside } from "../lib/tools/data.js";
 import { lockAction, auditAction } from "../lib/tools/govern.js";
 import { docExtract } from "../lib/tools/desk.js";
+import { structuredSearch } from "../lib/tools/sense.js";
 import { run } from "../lib/core/exec.js";
 
 const TMP = path.resolve(".tmp-second");
@@ -33,6 +34,12 @@ function tarEntry(name, content) {
   const pad = Buffer.alloc((512 - (body.length % 512)) % 512, 0);
   return Buffer.concat([h, body, pad]);
 }
+
+test("sense: 无匹配不算失败（ast-grep 退出码 1）", async () => {
+  const r = await structuredSearch({ pattern: "zzz_no_such_symbol_$A", path: path.resolve("lib"), limit: 5 });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.matchCount, 0);
+});
 
 test("db: 新建库、建表、列表、查询、拒绝无 confirm 的写", async () => {
   setup();
