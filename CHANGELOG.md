@@ -1,5 +1,43 @@
 # 更新日志
 
+## 0.2.2 — 2026-12-06
+
+审查修复版（第二轮，也是把审查报告清空的一轮）：修掉 3 个会**损坏数据**的缺陷、19 处「不报错但结果不对」的问题，测试从 48 项增到 71 项。
+
+### 数据安全（三条，都有可复现的破坏证据）
+- **YAML 改值会把文件写坏**：`ultra_json set` 的 python 输出走了默认 24000 字符裁剪，中间插入「…[省略 N 字符]…」后被原样写回，7000 项 YAML 改一个值就变成无法解析的文件。现在桥接调用一律 `clip:false` + 64MB 缓冲，并改为经 stdin 传载荷 —— 43KB 的 YAML 原先会因为命令行超长直接 `spawn ENAMETOOLONG`。
+- **非 UTF-8 文件被静默转码**：`ultra_regex` 用 UTF-8 读写一切文本，GBK 文件里的中文替换后全部变成 U+FFFD，原始字节永久丢失。现在读取先做编码判定（UTF-16 BOM / 二进制 / 严格 UTF-8 解码），不是合法 UTF-8 就跳过并在 `skipped` 里列明原因，文件字节不动。
+- **Office/PDF 抽取在 24KB 处被截断**：`ultra_doc` 的大文档 JSON 输出同样被裁剪后交给 `JSON.parse`，直接解析失败。已改为 `clip:false`。
+
+### 执行器（Windows 命令行）
+- **参数里的成对 `%NAME%` 会被 cmd.exe 展开**：实测 `100%PATH%` 会被替换成完整 PATH，且 PATH 里的空格把参数撕成多段。`%%` 与 `^%` 都无法阻止展开，改为环境变量间接传递（命令行只留 `%OPS_ULTRA_ARGn%`）；值同时含空白或 cmd 元字符时明确拒绝并说明替代写法，而不是静默传错。
+- `clip(text, 0)` 曾返回尾段而不是空串。
+- 输出超过 maxBuffer 时曾误报为「超时」，现在如实区分。
+- 新增 `decode:"auto"`：中文 Windows 的 CLI 常输出 GBK，先严格按 UTF-8 解、失败再退 GBK（默认关闭，避免半截字符误判）。
+
+### 路径与数据库
+- **`cwd` 参数被忽略**：多个工具声明了 `cwd` 却仍按进程 cwd 解析相对路径，`ultra_archive({file:"package.json", cwd:repo})` 会去仓库外找文件。新增 `lib/core/paths.js` 统一解析，覆盖 db/archive/hash/doc/ocr/watch。
+- `ultra_db` 的 `query` 在写语句 + `allowWrite` 时掉进「未知 action」黑洞；现在直接说明「写语句请用 exec 且 confirm:true」。
+- `ultra_db` 的 `limit` 未下推：20000 行表取 3 行也会整表进内存。现在用 `iterate()` 逐行计数、只物化前 limit 行，`rowCount` 报真实总数并给 `truncated`。
+- `ultra_db` 的 `exec` 无事务：多语句中最后一句语法错时前面的写入已经生效。现在自动 BEGIN/COMMIT，异常 ROLLBACK 并返回 `rolledBack`。
+- `ultra_db` 的 schema 查询把表名拼进 SQL（注入面）；改用 `pragma_table_info(?)` 参数绑定。
+- `isInside` 把同级的 `..foo` 误判成越界；解压前只查条目名不查符号链接 linkname。两处都修了，符号链接越界默认拒绝解压。
+
+### 进程、端口、锁
+- `ultra_hash` 传空路径会把 cwd 当文件读，直接 `EISDIR` 抛异常；传目录同样 reject。现在都返回结构化失败。
+- `ultra_net` 的 `portProbe({port:70000})` 会 `ERR_SOCKET_BAD_PORT` 抛出；现在校验 1-65535。`portList` 的 filter 里有死代码，`httpProbe` 不读正文时不取消 body。
+- **写者锁的互斥范围错了**：锁目录跟着调用方 cwd 走，同一文件从不同 cwd 抢锁互不排斥。现在锁目录跟着目标文件走；抢锁改用 `open(wx)` 原子独占（旧实现是读-判-写，有竞态窗口）；匿名持有者从统一的 `"unknown"` 改为 `pid-<pid>`；锁目录建不出来时返回 `no-dir` 而不是抛异常。
+
+### 其余一致性
+- `ultra_doctor force:true` 只重置时间戳，不重置命令探测缓存 —— 刚装完 ast-grep 仍报 `present:false`。
+- `ultra_search` 在没有 ast-grep 时降级到 ripgrep，但 `language`/`glob` 被静默忽略（等于扫全树）。现在映射为 `--type`/`--glob`，无对应类型时在 note 里说明。
+- `ultra_json` 的 `pointerSet` 允许写 `__proto__`/`constructor`/`prototype`（可污染同进程原型链）；现在直接拒绝。`.tsv` 支持 set 写回。
+- 工具执行统一兜底（`safeTool`）：任何未捕获异常转成 `{ ok:false, reason }`，不再让调用方只看到「tool threw」；返回 `undefined` 也不会被宿主判成非法 JSON。
+- `ultra_watch` 提前返回时未撤销窗口定时器；`ultra_clip`/`ultra_notify` 的截断会切坏 emoji；`ultra_git` 的 `truncated` 与实际输出上限不一致；审计查询补 `total`/`returned` 语义；doctor 的安装建议补 `ast-grep` 键。
+
+### 测试
+- 新增 `test/third.test.mjs` 与 `test/fourth.test.mjs`：23 项回归，逐条对应上面的真实缺陷（GBK 字节不变、4000 项 YAML 不被截断、tsv 写回、`__proto__` 拒绝、schema 注入不执行、limit 下推、事务回滚、符号链接越界拦截、hash/端口越界、跨 cwd 锁互斥、safeTool、GBK 解码、审计语义、status 截断标记、emoji 截断、端口过滤）。合计 **71 项全过**。
+
 ## 0.2.1 — 2026-12-06
 
 审查修复版：对 0.2.0 新增的五个工具做了一轮边界审查，修掉八处「不报错但结果不对」的问题。测试从 40 项增到 48 项。
