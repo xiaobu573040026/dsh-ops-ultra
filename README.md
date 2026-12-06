@@ -1,6 +1,6 @@
 # dsh-ops-ultra
 
-给 DeepSeekRuntime 补手脚：**结构化代码操作、数据库、归档、文档、OCR、剪贴板、通知**，外加一层**跨工具写入治理**（写者锁 + 审计 + 自检）。
+给 DeepSeekRuntime 补手脚：**结构化代码操作、跨文件正则、结构化数据、进程与端口、数据库、归档、文档、OCR、剪贴板、通知、证书**，外加一层**跨工具写入治理**（写者锁 + 审计 + 自检）。
 
 零常驻进程 —— 不拉起 MCP 子进程、不占端口、不重复 OPS 已有的文件与终端原语。
 
@@ -15,15 +15,20 @@ DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理�
 
 `dsh-ops-ultra` 只补这四类。凡是 OPS 已经做得更好的（批量文件、长任务构建、大输出、全局搜索），它不重复造。
 
-## 15 个工具
+## 20 个工具
 
 | 工具 | 能力 | 依赖 |
 |---|---|---|
 | `ultra_search` | AST 结构化搜索：`$A && $A`、`$A.bar($$$ARGS)` | ast-grep（缺失时降级为 ripgrep 文本搜索并标注） |
 | `ultra_rewrite` | AST 结构化重写，默认 dry-run，`confirm:true` 才落盘 | ast-grep |
+| `ultra_regex` | 跨文件正则搜索与替换，预览带首处前后对照，写盘走临时文件 + rename | Node 内置 |
 | `ultra_git` | status/log/diff/blame/branch/show/conflict/stash/remote/tag 一次拿到结构化结果 | git |
 | `ultra_http` | HTTP 探测：状态码、重定向、响应头、耗时 | Node 内置 fetch |
 | `ultra_net` | 监听端口与占用进程、host:port 连通性探测 | netstat / ss |
+| `ultra_proc` | 进程列表 / 按名查找 / 进程树 / 端口占用者 / 终止进程（关键进程拒绝） | PowerShell / ps |
+| `ultra_watch` | 窗口期内监听文件变更，到点返回事件列表 | Node 内置 fs.watch |
+| `ultra_tls` | TLS 证书剩余天数 / 签发者 / SAN / 证书链，A/AAAA/MX/TXT/CNAME 解析 | Node 内置 tls + dns |
+| `ultra_json` | JSON / YAML / CSV 的点路径取值、列键、语法校验、改值、格式互转 | Node 内置 + python PyYAML |
 | `ultra_db` | SQLite：列表、看列、只读查询、带确认的写入 | Node 内置 `node:sqlite` |
 | `ultra_archive` | 归档列成员、解压（默认拦 zip-slip 越界）、打包 | 系统自带 tar |
 | `ultra_hash` | 文件或字符串的 md5/sha1/sha256/sha512 | Node 内置 crypto |
@@ -85,7 +90,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 
 ### 审计
 
-所有写类工具（rewrite / db / archive / clip / doc）自动往 `<项目>/.ops-ultra/audit.jsonl` 追加一条记录：时间、工具、动作、路径、结果、耗时。`ultra_audit` 可查询、可按工具或路径过滤。出问题时这是唯一能回答「谁在什么时候改了这个文件」的证据链。
+所有写类工具（rewrite / regex / json / db / archive / clip / doc / proc）自动往 `<项目>/.ops-ultra/audit.jsonl` 追加一条记录：时间、工具、动作、路径、结果、耗时。`ultra_audit` 可查询、可按工具或路径过滤。出问题时这是唯一能回答「谁在什么时候改了这个文件」的证据链。
 
 ### 和 VS Code 桥并存时的规则
 
@@ -125,7 +130,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 25 项断言：执行器、能力探测、AST、git、网络、数据库、归档、锁、审计、文档
+npm test        # 40 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档
 npm run check   # 语法检查
 ```
 
