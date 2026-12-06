@@ -81,6 +81,57 @@ test("regex: glob 过滤只命中指定扩展名", () => {
   } finally { cleanup(dir); }
 });
 
+test("regex: sticky 标志被剔除，扫描不会错乱", () => {
+  const dir = makeDir();
+  try {
+    fs.writeFileSync(path.join(dir, "a.txt"), "aaa\n");
+    const r = regexAction({ pattern: "a", path: dir, flags: "y" });
+    assert.equal(r.ok, true);
+    assert.equal(r.matches.length, 3);
+  } finally { cleanup(dir); }
+});
+
+test("regex: 带 BOM 的文件替换后仍保留 BOM", () => {
+  const dir = makeDir();
+  try {
+    const file = path.join(dir, "bom.txt");
+    fs.writeFileSync(file, "\uFEFFa=b\n", "utf8");
+    const r = regexAction({ pattern: "a=b", replacement: "a=c", path: dir, confirm: true });
+    assert.equal(r.ok, true);
+    const buf = fs.readFileSync(file);
+    assert.equal(buf[0], 0xef);
+    assert.equal(buf[1], 0xbb);
+    assert.equal(buf[2], 0xbf);
+    assert.equal(buf.toString("utf8").replace(/^\uFEFF/, ""), "a=c\n");
+  } finally { cleanup(dir); }
+});
+
+test("regex: 预览给出全文命中数，与实际替换数量对齐", () => {
+  const dir = makeDir();
+  try {
+    const file = path.join(dir, "many.txt");
+    fs.writeFileSync(file, "k\nk\nk\nk\nk\n");
+    const r = regexAction({ pattern: "k", replacement: "z", path: dir, limit: 2 });
+    assert.equal(r.ok, true);
+    assert.equal(r.preview.length, 1);
+    assert.equal(r.preview[0].totalHits, 5);
+    assert.equal(r.preview[0].hits, 2);
+    assert.equal(r.preview[0].hitsTruncated, true);
+  } finally { cleanup(dir); }
+});
+
+test("regex: 达文件数上限时标记结果不完整", () => {
+  const dir = makeDir();
+  try {
+    fs.writeFileSync(path.join(dir, "a.txt"), "q\n");
+    fs.writeFileSync(path.join(dir, "b.txt"), "q\n");
+    const r = regexAction({ pattern: "q", replacement: "w", path: dir, confirm: true, maxFiles: 1 });
+    assert.equal(r.ok, true);
+    assert.equal(r.partial, true);
+    assert.match(String(r.previewNote), /不完整/);
+  } finally { cleanup(dir); }
+});
+
 test("structured: JSON 点路径取值与数组索引", async () => {
   const dir = makeDir();
   try {
@@ -91,6 +142,28 @@ test("structured: JSON 点路径取值与数组索引", async () => {
     assert.equal(one.value, 9);
     const keys = await structuredAction({ action: "keys", file });
     assert.deepEqual(keys.keys.sort(), ["a", "name"]);
+  } finally { cleanup(dir); }
+});
+
+test("structured: 多段通配符各段独立展开", async () => {
+  const dir = makeDir();
+  try {
+    const file = path.join(dir, "w.json");
+    fs.writeFileSync(file, JSON.stringify({ a: [{ b: [{ c: 1 }, { c: 2 }] }, { b: [{ c: 3 }] }] }));
+    const r = await structuredAction({ action: "get", file, pointer: "a[*].b[*].c" });
+    assert.equal(r.ok, true);
+    assert.deepEqual(r.value, [[1, 2], [3]]);
+  } finally { cleanup(dir); }
+});
+
+test("structured: 非法索引报错而不是静默返回 null", async () => {
+  const dir = makeDir();
+  try {
+    const file = path.join(dir, "w.json");
+    fs.writeFileSync(file, JSON.stringify({ a: [1, 2] }));
+    const r = await structuredAction({ action: "get", file, pointer: "a[x]" });
+    assert.equal(r.ok, false);
+    assert.match(String(r.reason), /索引/);
   } finally { cleanup(dir); }
 });
 
@@ -167,6 +240,13 @@ test("proc: list 返回结构化进程数组", async () => {
   }
 });
 
+test("proc: tree 的 children 恒为数组且带 childCount", async () => {
+  const r = await procAction({ action: "tree", pid: process.pid });
+  assert.equal(r.ok, true);
+  assert.ok(Array.isArray(r.root.children), "children 必须是数组");
+  assert.equal(typeof r.root.childCount, "number");
+});
+
 test("watch: 不存在路径立即失败，存在的目录能捕获写入", async () => {
   const missing = await watchAction({ path: path.join(process.cwd(), ".tmp-ext-missing-" + Date.now()), durationMs: 500 });
   assert.equal(missing.ok, false);
@@ -177,6 +257,15 @@ test("watch: 不存在路径立即失败，存在的目录能捕获写入", asyn
     const r = await pending;
     assert.equal(r.ok, true);
     assert.ok(r.count >= 1, "应至少捕获一个事件");
+  } finally { cleanup(dir); }
+});
+
+test("watch: 非法 filter 正则结构化失败而不是抛异常", async () => {
+  const dir = makeDir();
+  try {
+    const r = await watchAction({ path: dir, filter: "[", durationMs: 500 });
+    assert.equal(r.ok, false);
+    assert.match(String(r.reason), /正则/);
   } finally { cleanup(dir); }
 });
 
