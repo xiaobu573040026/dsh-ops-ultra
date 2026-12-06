@@ -125,7 +125,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 22 项断言：执行器、能力探测、AST、git、网络、数据库、归档、锁、审计、文档
+npm test        # 25 项断言：执行器、能力探测、AST、git、网络、数据库、归档、锁、审计、文档
 npm run check   # 语法检查
 ```
 
