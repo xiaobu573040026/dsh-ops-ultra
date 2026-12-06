@@ -15,19 +15,22 @@ DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理�
 
 `dsh-ops-ultra` 只补这四类。凡是 OPS 已经做得更好的（批量文件、长任务构建、大输出、全局搜索），它不重复造。
 
-## 20 个工具
+## 23 个工具
 
 | 工具 | 能力 | 依赖 |
 |---|---|---|
 | `ultra_search` | AST 结构化搜索：`$A && $A`、`$A.bar($$$ARGS)` | ast-grep（缺失时降级为 ripgrep 文本搜索并标注） |
 | `ultra_rewrite` | AST 结构化重写，默认 dry-run，`confirm:true` 才落盘 | ast-grep |
+| `ultra_graph` | 模块依赖图：JS/TS/Python 的 import 关系、循环依赖、孤儿文件、枢纽文件、外部包统计 | Node 内置 |
 | `ultra_regex` | 跨文件正则搜索与替换，预览带首处前后对照，写盘走临时文件 + rename | Node 内置 |
+| `ultra_encoding` | 编码与行尾：BOM/utf8/utf16le/binary 探测，crlf/lf/mixed 统计，单文件转换带备份 | Node 内置 |
 | `ultra_git` | status/log/diff/blame/branch/show/conflict/stash/remote/tag 一次拿到结构化结果 | git |
 | `ultra_http` | HTTP 探测：状态码、重定向、响应头、耗时 | Node 内置 fetch |
 | `ultra_net` | 监听端口与占用进程、host:port 连通性探测 | netstat / ss |
 | `ultra_proc` | 进程列表 / 按名查找 / 进程树 / 端口占用者 / 终止进程（关键进程拒绝） | PowerShell / ps |
 | `ultra_watch` | 窗口期内监听文件变更，到点返回事件列表 | Node 内置 fs.watch |
 | `ultra_tls` | TLS 证书剩余天数 / 签发者 / SAN / 证书链，A/AAAA/MX/TXT/CNAME 解析 | Node 内置 tls + dns |
+| `ultra_env` | 环境与 PATH 诊断：每条 PATH 是否存在、命令定位到绝对路径、磁盘余量 | Node 内置 |
 | `ultra_json` | JSON / YAML / CSV 的点路径取值、列键、语法校验、改值、格式互转 | Node 内置 + python PyYAML |
 | `ultra_db` | SQLite：列表、看列、只读查询、带确认的写入 | Node 内置 `node:sqlite` |
 | `ultra_archive` | 归档列成员、解压（默认拦 zip-slip 越界）、打包 | 系统自带 tar |
@@ -130,10 +133,10 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 71 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含 23 项针对已修缺陷的回归
+npm test        # 84 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含 23 项针对已修缺陷的回归
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
-npm run smoke:all  # 20 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
+npm run smoke:all  # 23 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
 ```
 
 ## 许可

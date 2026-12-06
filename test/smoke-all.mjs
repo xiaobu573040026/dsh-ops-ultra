@@ -1,5 +1,5 @@
 // 全工具冒烟：直接调用 TOOLS 里的 execute，不经过宿主。
-// 目的：在重启 DSH 之前就能拿到「20 个工具都能产出结构化结果」的证据。
+// 目的：在重启 DSH 之前就能拿到「23 个工具都能产出结构化结果」的证据。
 // 判定：ok === true 记为 PASS；预期内不可用（缺 tesseract / 网络 / 通知会打扰人）记为 SKIP 并说明；其余记为 FAIL。
 import fs from "node:fs";
 import net from "node:net";
@@ -52,6 +52,9 @@ const cases = {
   ultra_proc: { action: "list", limit: 3 },
   ultra_watch: { path: TMP, durationMs: 700 },
   ultra_tls: { action: "dns", host: "localhost" },
+  ultra_env: { probe: ["node"], limit: 10 },
+  ultra_encoding: { action: "inspect", path: "lib", show: 3, limit: 50 },
+  ultra_graph: { path: "lib" },
 };
 
 const rows = [];
