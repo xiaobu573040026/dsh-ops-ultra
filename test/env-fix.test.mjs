@@ -67,3 +67,17 @@ test("env: 同名命令超过候选上限时如实上报 truncated", () => {
   assert.ok(r.truncatedNames.some((n) => String(n).includes("envdup")), "截断必须在顶层可见");
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test("env: Windows 的 PATH 段里 $ 是字面量，不做变量展开", () => {
+  if (process.platform !== "win32") return;
+  const dir = tmp();
+  const real = path.join(dir, "real");
+  fs.mkdirSync(real);
+  const BS = String.fromCharCode(92);
+  const fake = "C:" + BS + "$Recycle.Bin";
+  const r = withPath([fake, real].join(";"), () => envAction({ probe: ["node"], limit: 10 }));
+  const dirs = r.pathDirs.map((d) => d.dir);
+  assert.ok(dirs.some((d) => d.includes("$Recycle.Bin")), "$ 必须原样保留（当前: " + dirs.join(" | ") + "）");
+  assert.ok(!dirs.some((d) => d === "C:" + BS + ".Bin"), "不能展开成 C:\\.Bin");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
