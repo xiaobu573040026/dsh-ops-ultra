@@ -89,6 +89,11 @@ ultra_graph({ path: "src" })
 | `depthLimited` | `ultra_graph` | 依赖链超过 12 层，可能有环没检出 |
 | `skippedLarge` | `ultra_graph` | 有文件超过 1MB 被跳过，未参与建图 |
 | `capped` | `ultra_env` | 目录条目超过 2000，计数是下限 |
+| `truncatedBy` / `dirsVisited` | `ultra_encoding` / `ultra_graph` | 是文件数到顶还是目录数到顶，以及实际进过多少目录 |
+| `cycleLimitReached` / `cycleLimit` | `ultra_graph` | 环数达到上限就停，可能还有未检出的环 |
+| `danglingEdges` | `ultra_graph` | 边指向不在图里的文件（limit 截断所致），已从统计中剔除 |
+| `readFailedCount` / `readFailedSample` | `ultra_graph` | 有文件读失败，已从孤儿集合里剔除，不冒充孤儿 |
+| `indexSkipped` / `notIndexedDirs` / `truncatedNames` | `ultra_env` | 哪些 PATH 段没被索引（UNC 等）、哪些同名候选被截断 |
 
 看到这些字段就说明结论有边界，别当全量用。
 
