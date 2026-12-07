@@ -15,7 +15,7 @@ DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理�
 
 `dsh-ops-ultra` 只补这四类。凡是 OPS 已经做得更好的（批量文件、长任务构建、大输出、全局搜索），它不重复造。
 
-## 23 个工具
+## 24 个工具
 
 | 工具 | 能力 | 依赖 |
 |---|---|---|
@@ -31,6 +31,7 @@ DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理�
 | `ultra_watch` | 窗口期内监听文件变更，到点返回事件列表 | Node 内置 fs.watch |
 | `ultra_tls` | TLS 证书剩余天数 / 签发者 / SAN / 证书链，A/AAAA/MX/TXT/CNAME 解析 | Node 内置 tls + dns |
 | `ultra_env` | 环境与 PATH 诊断：每条 PATH 是否存在、命令定位到绝对路径、磁盘余量 | Node 内置 |
+| `ultra_test` | 跑测试或构建：把几万行日志压成「共几个、过几个、挂几个」，失败项给文件、行号与报错首行 | Node 内置 |
 | `ultra_json` | JSON / YAML / CSV 的点路径取值、列键、语法校验、改值、格式互转 | Node 内置 + python PyYAML |
 | `ultra_db` | SQLite：列表、看列、只读查询、带确认的写入 | Node 内置 `node:sqlite` |
 | `ultra_archive` | 归档列成员、解压（默认拦 zip-slip 越界）、打包 | 系统自带 tar |
@@ -185,10 +186,10 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 114 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含针对已修缺陷的回归
+npm test        # 118 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档、测试运行器，含针对已修缺陷的回归
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
-npm run smoke:all  # 23 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
+npm run smoke:all  # 24 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
 ```
 
 ## 许可

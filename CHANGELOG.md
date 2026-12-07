@@ -1,5 +1,20 @@
 # 更新日志
 
+## 0.3.0 — 2026-12-07
+
+第 24 个工具：`ultra_test`。测试挂了，但日志几万行看不完 —— 这个工具只回「共几个、过几个、挂几个」，以及每个失败用例在哪个文件哪一行、报错首行是什么。
+
+### 新增
+- **`ultra_test`**：跑测试或构建并压缩输出。认得出 node --test（含 TAP 报告）、jest、vitest、pytest、cargo test、go test 六种汇总格式；失败详情优先从「failing tests」段取，能给出文件与行号，同一用例的重复行按标题去重并保留带位置的那条。认不出框架时退回按关键字挑行，并在 `note` 里明说「没认出汇总行」。不传 `command` 时按 `package.json` 的 test 脚本 / `Cargo.toml` / `go.mod` / `pyproject.toml` / `pytest.ini` / `tests` 目录自动选，都猜不出就明确要 command，而不是随便跑一个。
+
+### 修复
+- **执行器新增 `omitEnv`**：`options.env` 只能覆盖、不能删除，而「设为空串」在 Node 里不等于「不存在」。在 `node --test` 里调用本插件时，继承的 `NODE_TEST_CONTEXT` 会让内层测试运行器切换成 TAP 报告给父进程、不再写自己的 stdout，汇总行整段消失 —— 这是本次实测抓到的真问题，不是推测。现在按名单 delete。
+- **`writeAtomic` 补 fsync**：原来写完临时文件直接 rename，掉电后可能留下空文件或半截内容。现在写后 fsync 再 rename。
+- **Python 绝对导入的根查找加缓存**：每条 import 都向上最多 8 层、每层 3 次 existsSync，3000 个 .py 文件约 72 万次同步 stat。改为按目录缓存，`graphAction` 开头清空。
+
+### 测试
+- **118 项断言全过**（新增 `test/tools-test.test.mjs` 4 项：全通过的项目、有失败的项目、认不出项目时明确报错、显式命令的退出码透传）。
+- `npm run smoke:all`：24 个工具 **21 PASS / 2 预期不可用 / 1 跳过 / 0 失败**。
 ## 0.2.8 — 2026-12-07
 
 第三轮加固：三个只读审查员各审一个模块（encoding / graph / env），共 **16 条 P1** 全部修掉，逐条配回归测试。核心变化是「报告里不再有说不清的空白」—— 每一处被截断、被跳过、被拒绝的路径都带上原因字段。

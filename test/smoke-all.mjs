@@ -53,6 +53,7 @@ const cases = {
   ultra_watch: { path: TMP, durationMs: 700 },
   ultra_tls: { action: "dns", host: "localhost" },
   ultra_env: { probe: ["node"], limit: 10 },
+  ultra_test: { command: "node -e process.exit(0)" },
   ultra_encoding: { action: "inspect", path: "lib", show: 3, limit: 50 },
   ultra_graph: { path: "lib" },
 };
