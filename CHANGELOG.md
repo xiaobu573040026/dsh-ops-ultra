@@ -1,5 +1,41 @@
 # 更新日志
 
+## 0.2.8 — 2026-12-07
+
+第三轮加固：三个只读审查员各审一个模块（encoding / graph / env），共 **16 条 P1** 全部修掉，逐条配回归测试。核心变化是「报告里不再有说不清的空白」—— 每一处被截断、被跳过、被拒绝的路径都带上原因字段。
+
+### ultra_encoding
+- **UTF-32 的换行被按单字节拆**：`0D 00 00 00 0A 00 00 00` 被数成 cr+1、lf+1，整库 UTF-32 文件系统性误报 mixed。改按码元解析（4 字节取一个大端/小端整数，CR 后跟 LF 算一对）。
+- **`plan.to.eol` 谎报归一化**：mixed 文件只传 `encoding` 转换时，返回 `to.eol: "crlf"` 但磁盘仍是 mixed。改为用 `inspectBuffer` 的真实结论，mixed 就如实回 mixed；顺带删除因此失去作用的 `dominantEol`。
+- **目录数没有上限**：只限文件数时，10 万个空目录的树会把插件单线程卡住。新增 `MAX_DIRS = 5000`，返回 `truncatedBy: "files" | "dirs"` 与 `dirsVisited`，note 分两路说明是文件数到顶还是目录数到顶。
+- **符号链接被 rename 替换**：`insideBase` 是词法判断，目标为指向外部的软链时返回 `applied:true` 但真实文件没改、链接本身被换成普通文件。改为 lstat 先判，遇软链直接拒绝并说明原因。
+- 顺带：`limit:0` / `show:0` 不再被 `|| 默认值` 静默放大成全库扫描。
+
+### ultra_graph
+- **多行 import 整条漏边**：正则里 `[^'"\n]*?` 禁止换行，prettier 折行的 `import {` + 多行名字 + `} from "./x"` 产生 0 入边，被引用的文件误报孤儿、环断开。改为允许跨行但以语句分界符（`;` `=` `(`）收口。
+- **大小写不一致产出幽灵键**：`import "./utils"` 而磁盘是 `Utils.js` 时，Windows 上 `existsSync` 命中但键名仍是 `utils`，真实文件被误报孤儿。新增 `realPathOf` 逐段比对目录项取磁盘真实名。
+- **悬挂边**：`edges.to` 指向不在 nodes 里的文件时（limit 截断场景）仍参与边计数。改为过滤并上报 `danglingEdges`。
+- **环数达上限静默截断**：`maxCycles` 到顶时不作声，读者会把 10 个环当全集。新增 `cycleLimitReached` + `cycleLimit`，note 明示。
+- **读失败被报成孤儿**：EACCES 或扫描中被删的文件原来静默 `continue`，却仍在 nodes 里 → 报成孤儿。改为记录 `readFailedCount` / `readFailedSample` 并从孤儿集里剔除。
+- **目录数没有上限**：与 encoding 同一套 `MAX_DIRS` + `skippedDirs`（读不了的目录带错误码）。
+- 顺带：Python 首行带 BOM 时 `^[ \t]*from` 失配丢边（等长替换成空格保行号）；`require` 与动态 `import(` 补左边界，`myrequire("./x")` 不再凭空多边。
+
+### ultra_env
+- **`limit` 把索引一起裁了**：limit 只该影响返回的 `pathDirs`，原来会让第 5 个之后的目录里的命令统统报 missing。改为索引覆盖全部 PATH 段，新增 `pathIndexed` 与 `notIndexedDirs`。
+- **同名候选超上限静默丢弃**：每名最多留 8 个候选，撞上限时不作声。改为 `truncated` 布尔 + 顶层 `truncatedNames`。
+- **大小写折叠不分平台**：只有 Windows 大小写不敏感，POSIX 上 `Grep` 与 `grep` 是两个程序。改为按平台决定 `indexKey`。
+- **PATH 里的相对段被原样拼接**：现在用 `path.resolve(currentBase(), dir)` 解析，返回的 found 全是绝对路径。
+- **POSIX 未校验可执行位**：补 `(mode & 0o111) !== 0`，不可执行候选进 `probes[i].skipped`，找不到时 `reason: "not-executable"`。
+- **UNC 段会拖到 SMB 超时**：`\\host\share\bin` 在 PATH 里时原来的 stat/readdir 可能阻塞数秒。现在一律不访问，记为 `indexSkipped: [{dir, reason: "unc-network"}]`；实测 3 ms 返回。
+
+### 测试
+- **114 项断言全过**（本轮新增 `test/review-fixes.test.mjs` 8 项与 `test/env-fix.test.mjs` 3 项，并补齐此前手工验证的场景）。
+- `npm run smoke:all`：23 个工具 **20 PASS / 2 预期不可用 / 1 跳过 / 0 失败**。
+
+### 已知局限
+- `ultra_encoding` 的 inspect 与 `ultra_graph` 仍是同步 IO，靠采样 + 文件数/目录数上限把最坏耗时压在秒级，返回值给 `elapsedMs` 让成本可见。
+- `ultra_graph` 不识别正则字面量，含 import 字样的正则体会被当代码；JSX 撇号与 Python f-string 同种引号嵌套也可能提前收尾 —— 词法级缺失，取向是宁可少报边也不误报。
+- `ultra_env` 仍有若干 P2 未做（Windows 下 `$VAR` 会误展开 `C:\$Recycle.Bin` 这类路径、`names.slice(0, 20)` 静默截断、索引仍全量 readdirSync）。
 ## 0.2.7 — 2026-12-07
 
 第二次审查后的语义版：不只是「能跑」，而是让结论本身可信 —— 幽灵依赖边、编码误判、遍历偏置逐条修掉。

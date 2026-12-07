@@ -1,6 +1,6 @@
 {
   "name": "dsh-ops-ultra",
-  "version": "0.2.7",
+  "version": "0.2.8",
   "description": "为 DeepSeekRuntime 补齐手脚：结构化代码搜索与重写、跨文件正则、JSON/YAML/CSV、进程与端口、数据库、归档、文档抽取、OCR、剪贴板、通知、证书与 DNS，以及跨后端的写者锁、审计与自检。",
   "license": "MIT",
   "author": "xiaobu573040026",

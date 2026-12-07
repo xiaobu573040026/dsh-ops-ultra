@@ -76,6 +76,22 @@ ultra_graph({ path: "src" })
 
 输出仓库内文件之间的 import 边、循环依赖、无人引用的孤儿文件、被引用最多的枢纽文件，以及按包统计的外部依赖。只读源码，不执行、不装依赖。
 
+## 结论会标明它有多可信
+
+批量扫描不可能百分之百完整，所以每个可能不完整的结果都带标记 —— 不让你把采样当成全量：
+
+| 字段 | 出现位置 | 含义 |
+|---|---|---|
+| `truncated` + `note` | `ultra_encoding` / `ultra_graph` | 触及文件数上限，只统计了前 N 个（广度优先），不是全库结论 |
+| `sampled` / `sampleBytes` | `ultra_encoding` | 该文件只读了头部 256KB 就下的判定 |
+| `skippedDirs` / `skipped` | `ultra_encoding` | 有目录读不了或被跳过，统计不完整 |
+| `edgesOverflow` / `unresolvedCount` | `ultra_graph` | 边数触顶，展示的是前 N 条，总数在这些字段里 |
+| `depthLimited` | `ultra_graph` | 依赖链超过 12 层，可能有环没检出 |
+| `skippedLarge` | `ultra_graph` | 有文件超过 1MB 被跳过，未参与建图 |
+| `capped` | `ultra_env` | 目录条目超过 2000，计数是下限 |
+
+看到这些字段就说明结论有边界，别当全量用。
+
 ## 安装
 
 ### 方式一：注册成 profile bundle（推荐）
@@ -164,7 +180,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 ## 开发
 
 ```bash
-npm test        # 102 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含针对已修缺陷的回归
+npm test        # 114 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档，含针对已修缺陷的回归
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
 npm run smoke:all  # 23 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
