@@ -98,6 +98,8 @@ ultra_graph({ path: "src" })
 
 看到这些字段就说明结论有边界，别当全量用。
 
+> 每次升级后在宿主里确认工具真的能用：[docs/verify-host.md](docs/verify-host.md) 有 8 条验收清单，每条都写了期望输出和失败时先看哪个字段。
+
 ## 安装
 
 ### 方式一：注册成 profile bundle（推荐）
