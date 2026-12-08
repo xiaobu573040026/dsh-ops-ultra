@@ -1,21 +1,42 @@
 # dsh-ops-ultra
 
-给 DeepSeekRuntime 补手脚：**结构化代码操作、跨文件正则、结构化数据、进程与端口、数据库、归档、文档、OCR、剪贴板、通知、证书**，外加一层**跨工具写入治理**（写者锁 + 审计 + 自检）。
+给 DeepSeekRuntime 补手脚：**文件批处理与分段读、diff/stat、正则与 AST 改写、结构化数据、进程与端口、数据库、归档、文档、OCR、剪贴板、通知、证书、命令执行与后台作业**，外加一层**跨工具写入治理**（写者锁 + 审计 + 自检）。
 
-零常驻进程 —— 不拉起 MCP 子进程、不占端口、不重复 OPS 已有的文件与终端原语。
+零常驻进程 —— 不拉起 MCP 子进程、不占端口；36 个工具全部由本包自己实现，不依赖任何已卸载的插件。
+
+> **当前版本 0.4.2**（2026-12-08）· 验证状态：`npm test` 119/119，`node test/ops-parity.mjs` 97/97 条 OPS 语义断言，`node test/smoke-all.mjs` 36 个工具 pass=33 / fail=0（另 2 个缺 OCR/文档引擎、1 个为避免弹通知而跳过）。逐条明细见 [CHANGELOG.md](CHANGELOG.md)，与 OPS 的差异见 [docs/ops-parity.md](docs/ops-parity.md)。
 
 ## 为什么还需要它
 
-DSH 自带的 `ops_*` 已经把读写文件、grep、bash、diff、表格处理做得很扎实。实测下来还剩四类缺口：
+它出身于 `dsh-ops` 的能力缺口清单，但**不是补丁层**：`dsh-ops` 0.5.7 的 20 个工具里，18 项用户能力这里全部有对应实现且语义对齐，另 2 项是它自身 PTC/发现架构的内部工具（逐条对照见 [docs/ops-parity.md](docs/ops-parity.md)），此外还有 23 个它没有的。当初立项的四类缺口仍然成立：
 
 1. **结构化**：只有文本匹配，找不出「同一个表达式出现在条件两侧」这类 AST 形态，也没法按语法树批量改写；
 2. **数据**：没有数据库查询、归档打包解压、哈希校验；
 3. **文档**：Office 与 PDF 的正文、图片里的文字，都还得人工搬运；
-4. **治理**：多个写入方（OPS、VS Code 桥、外部脚本）改同一个文件时没有任何协调机制 —— 这是真实发生过的数据丢失路径，不是理论风险。
+4. **治理**：多个写入方（本插件、VS Code 桥、外部脚本）改同一个文件时没有任何协调机制 —— 这是真实发生过的数据丢失路径，不是理论风险。
 
-`dsh-ops-ultra` 只补这四类。凡是 OPS 已经做得更好的（批量文件、长任务构建、大输出、全局搜索），它不重复造。
+不重复造的部分同样清楚：DSH 官方的 `read`/`write`/`edit`/`glob`/`grep`/`pwsh`/`bash_session` 是轻量单文件原语，日常用它更快；需要批量、分段、分页、结构化输出、dry-run 预览、大输出落盘时，才用这里的对应工具。
 
-## 24 个工具
+## 36 个工具
+
+### 文件与批处理（对应 OPS 的 ops_read_files / ops_inspect_local_file / ops_write_file / ops_edit_file / ops_stat / ops_diff / ops_batch / ops_copy / ops_move / ops_remove）
+
+| 工具 | 能力 | 依赖 |
+|---|---|---|
+| `ultra_write` | 写文件：`content` 整体写入（`files` 一次写多个），`edits` 精确替换（任一处未命中或命中不唯一即整体失败，不写半截），`expectedRevision` 写前校验内容哈希、不匹配或要求 `absent` 而文件已存在就拒写，`dryRun` 给 create/modify/no-change | Node 内置 |
+| `ultra_files` | 一次读多个文件，每文件独立 offset/limit，自动探测 UTF-8/UTF-16LE/BE/GB18030，回 revision（内容哈希前缀）与行数；`view:"hex"` 给十六进制视图 | Node 内置 |
+| `ultra_stat` | 文件/目录元数据：类型、字节数、mtime/ctime 毫秒、权限位、符号链接目标，`hash:true` 给 sha256（大文件 1 MiB 分块流式算，不整读）；lstat 语义 | Node 内置 |
+| `ultra_diff` | 两文件或两段文本 diff：added/removed/same 统计、unified 补丁、带行号的结构化 hunk；可忽略大小写/空白/CR，中段过大时标注 `approximate` | Node 内置 |
+| `ultra_pathop` | copy/move/remove 多路径一次做完；默认不跟随符号链接、目标存在即拒、目录操作必须显式 recursive、`dryRun` 只预检 | Node 内置 |
+| `ultra_batch` | 批量路径操作的**计划与执行分离**：`plan` 预检全部项（源存在/目标冲突/保护路径/重复目标）并落盘到 `.ops-ultra/batches/`，`resume + id` 才真正执行 | Node 内置 |
+| `ultra_grep` | 正则搜内容：五档输出（files_with_matches/content/count/summary/definitions）、前后文、glob 过滤、`exactTotal:false` 时提前停给下界 | Node 内置 |
+| `ultra_glob` | glob 匹配：数组 pattern、`!` 排除、`**`、`{a,b}`、`kind=file/directory/all`（directory 能列出空目录）、details 带字节数与 mtime、排序与分页；**按 pattern 固定前缀裁剪扫描面** | Node 内置 |
+| `ultra_replace` | 批量替换：字面量或正则、单文件 32MiB、编码保真（UTF-16 原样回写、GB18030 默认拒写）、`dryRun` 预览 | Node 内置 |
+| `ultra_table` | CSV/TSV 直读成表：分隔符自动探测、RFC4180 引号与字段内换行、列选择、值裁剪、分页、GBK 自动识别 | Node 内置 |
+| `ultra_result` | 大结果引用：`put` 存（≤10000 项/10MB）、`page` 按字节预算分页取、`release` 删、`prune` 清过期 | Node 内置 |
+| `ultra_sh` | 命令与后台作业：pwsh/powershell/cmd/bash/sh 自动挑可用的那个，大输出落盘 spill 回「头尾+行数+全量路径」，`background:true` 交后台，`list/logs/wait/kill` 回收 | Node 内置 |
+
+### 代码、数据与服务
 
 | 工具 | 能力 | 依赖 |
 |---|---|---|
@@ -160,7 +181,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 
 ## 与外部生态的关系
 
-这个包不试图吞掉所有 MCP server —— 那会引入几十个常驻子进程和无休止的工具重名。它只做「零进程、必装、和 OPS 不重叠」的那部分；其余能力按需外挂。
+这个包不试图吞掉所有 MCP server —— 那会引入几十个常驻子进程和无休止的工具重名。它只做「零进程、必装、与官方原语互补」的那部分；其余能力按需外挂。
 
 各类别的精选结论（完整 138 项矩阵见 [docs/ecosystem.md](docs/ecosystem.md)）：
 
@@ -183,15 +204,16 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 - **零常驻**：所有能力都是一次性子进程调用，用完即退，DSH 启动时间不受影响；
 - **失败降级**：缺 ast-grep 就退回 ripgrep、缺 tesseract 就给安装命令，绝不抛异常打断对话；
 - **诚实边界**：锁拦不住不查锁的人、OCR 依赖外部引擎、审计只记录本插件自己的操作 —— 这些限制写在文档里，不藏在实现里；
-- **不重复 OPS**：批量文件、长任务、大输出、全局搜索继续用 `ops_*`，本包不插手。
+- **与官方原语分工**：单文件读写与日常 grep 用 DSH 官方 `read`/`edit`/`glob`/`grep` 更快；批量、分段、分页、dry-run 预览、大输出落盘才用 `ultra_*`。`dsh-ops` 已卸载，本包既不需要它，也不再引用不存在的 `ops_*` 工具名。
 
 ## 开发
 
 ```bash
 npm test        # 119 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档、测试运行器，含针对已修缺陷的回归
+node test/ops-parity.mjs  # 91 项 OPS 语义对齐断言：写/读/改/查/比/跑逐条对行为，不是「能跑就算过」
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
-npm run smoke:all  # 24 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
+npm run smoke:all  # 36 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
 ```
 
 ## 许可

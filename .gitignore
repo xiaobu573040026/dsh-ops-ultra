@@ -4,3 +4,4 @@ node_modules/
 .ops-ultra/
 *.log
 dist/
+work/

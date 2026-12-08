@@ -1,5 +1,54 @@
 # 更新日志
 
+## 0.4.2 — 2026-12-08
+
+全量测试跑绿之后我又连跑三轮：**同一份代码，单文件跑过、全量并行跑挂**。这类只在并行下出现的失败最容易被误判成「偶发」，实际是真实竞态。
+
+### 修复
+- **`resolveCommand`：把命令解析成绝对路径，消灭 Windows 上的 PATH 双探测竞态**。`hasCommand(name)` 与 `needsCmdShell(name)` 原本各自跑一次 `where`：并行测试时 `where` 偶发超时（5 秒预算），于是前者说「有」、后者判成「直跑」，`execFile("ast-grep")` 直接 ENOENT。现在 `resolveCommand` 一次解析出绝对路径（多行命中优先 `.cmd/.bat/.exe/.com`，因为 npm 全局 shim 里无扩展名的 `ast-grep` 是 bash 脚本，Windows 不能直接 spawn），`hasCommand` 复用它，`needsCmdShell` 走「路径含分隔符」分支只看扩展名 —— 不再有第二次 PATH 探测。`ultra_sense` 与 `ultra_rewrite` 的 ast-grep 调用都改用它。
+- **`ultra_sense` / `ultra_rewrite` 的 `backend` 回显被路径污染**：`backend: bin` 原本等于 `"ast-grep"`，改成绝对路径后变成 `"C:\\Users\\...\\ast-grep.cmd"`，调用方按 backend 判分支的断言 `["ast-grep","ripgrep"].includes(r.backend)` 失败。新增 `backendName(bin)` 剥离目录与扩展名，对外仍是语义名。
+
+### 测试
+- `test/ops-parity.mjs` 新增 1 条：`resolveCommand("ast-grep")` 在 Windows 上必须返回**绝对路径且以 `.cmd/.bat/.exe/.com` 结尾**（无扩展名 shim 不可直跑）。**97 项对齐断言全过**。
+- `npm test` **119 项全过**，且是在全量并行下过的（`work/tmp/n5.log`）；单文件 `node --test test/core.test.mjs` 与 `test/second.test.mjs` 也各自全过（`work/tmp/c5.log`、`work/tmp/s2.log`）。
+- 排障记录：失败当场是 `work/tmp/n4.log` 的 `✖ sense: 搜索自身源码能命中 tools.register 且标注后端`，而单文件 `work/tmp/s2.log` 为 13/13 通过 —— 两个日志的差异就是「并行 vs 单文件」，据此定位到 PATH 探测竞态，而不是「ast-grep 装坏了」。
+
+## 0.4.1 — 2026-12-08
+
+对照 `dsh-ops` 自己的契约文档（`docs/文件读写契约.md`、`docs/结果预算.md`），找到两处我此前漏掉的语义。这两条不是「补功能凑数」—— 它们是 OPS 文档里明写的契约，而我原来的实现从根上没有。
+
+### 新增
+- **`ultra_glob` 的 `kind: "file" | "directory" | "all"`**：`directory` 只列目录、`all` 混合列出；`details` 模式下目录项带 `kind: "directory"`，`bytes` 为 `null`（目录字节数只是元数据，不是递归大小）。为什么必须真走一遍目录而不是从文件索引推：空目录里没有任何文件，索引里根本不存在它。新增 `lib/core/scan.js` 的 `collectDirs`，跳过规则（隐藏目录、`SKIP_DIRS`、符号链接）与 `collectFiles` 完全一致，并且同样吃 glob 的固定前缀裁剪。
+- **`ultra_stat` 的大文件流式哈希**：`hash:true` 改为 `sha256FileSync` 分块（默认 1 MiB）同步 feed，内存恒定。原来整读进堆，几百 MB 的文件足以把 Electron 主进程顶到上限 —— 这是 OPS 用 Rust 流式 SHA-256 换来的优势，纯 Node 也能做到。
+
+### 修复
+- **`globAction` 的 `skipped` 在 `kind=directory` 下直接崩**：该分支不跑 `collectFiles`，`scan` 为 `null`，仍读 `scan.skipped` → `TypeError: Cannot read properties of null (reading 'skipped')`。改为两侧合并计数（`dirs`/`links`/`unreadable` 三项相加）。
+
+### 测试
+- `test/ops-parity.mjs` 新增 5 条：`kind=directory` 能列到空目录（fixture 里真的建了 `sub/empty`）、目录项带 `kind`、非法 `kind` 被拒、`kind=all` 文件与目录都在、3 MiB 文件的哈希与整读结果逐字节相等。**96 项对齐断言全过**，`npm test` **119 项全过**。
+
+## 0.4.0 — 2026-12-08
+
+补齐 `dsh-ops` 卸载后的全部缺口：**12 个新工具，36 个工具总量**，与 `dsh-ops@0.5.7` 的 20 个工具逐条对照（见 [docs/ops-parity.md](docs/ops-parity.md)：18 项用户能力全部有对应实现，余 2 项是它自身 PTC/发现架构的内部工具）。仍然零依赖 —— 不 import `dsh-ops` 任何一行。
+
+### 新增
+- **`ultra_write`**：`content` 整体写入（`files` 一次写多个）与 `edits` 精确替换合一，任一处 `find` 未命中或命中不唯一即整体失败（不写半截）；`expectedRevision` 写前校验磁盘内容哈希，不匹配或要求 `absent` 而文件已存在就拒写 —— 这是比写者锁更硬的防覆盖手段，锁拦不住不查锁的写入方，哈希校验能。
+- **`ultra_files` / `ultra_stat` / `ultra_diff`**：多文件分段读（含 hex 视图、编码探测、revision）、元数据（lstat 语义 + 可选 sha256）、两文件或两段文本的 diff（unified + 带行号 hunk + `approximate` 标记）。
+- **`ultra_pathop` / `ultra_batch`**：多路径 copy/move/remove；批量操作 plan 落盘、resume 才执行，预检覆盖源不存在、目标冲突、保护前缀、重复目标。
+- **`ultra_grep` / `ultra_glob` / `ultra_replace`**：五档输出与前后文、glob 数组与 `!` 排除、字面量或正则替换（编码保真，GB18030 默认拒写）。
+- **`ultra_table` / `ultra_result` / `ultra_sh`**：CSV/TSV 直读（RFC4180 引号、字段内换行、GBK 自动识别）、大结果引用分页、命令与后台作业（大输出落盘只回头尾）。
+
+### 修复（本轮实测抓到的真问题，不是推测）
+- **`ultra_sh` 默认 shell 让宿主崩**：默认写死 `pwsh`，而这台机器没有 PowerShell 7（只有 5.1），`spawn` 直接 ENOENT，且后台分支没有 `error` 监听 —— unhandled `error` 事件会把整个 Node 进程打崩。现在按 PATH × PATHEXT 自己找绝对路径（pwsh→powershell→cmd→bash），并给 `spawn` 挂 error 兜底，找不到就如实报「这台机器上可用的是哪些」。
+- **`ultra_files` 的 hex `limit` 被当成字节数**：`limit:1` 只返回 1 个字节（半个码元）。改为与文本视图一致的行语义，1 行 = 16 字节。
+- **`ultra_stat` 的哈希字段名只有一个**：断言与调用方读 `hash` 时拿到 `undefined`。现在 `sha256` 与 `hash` 都写。
+- **`ultra_diff` 的 unified 上下文行前缀是 `=`**：不是 unified 规范的空格，粘给 `patch` 会直接失败。已改为空格，并同时输出 `oldStart/newStart` 与 `aStart/bStart` 两套字段名。
+- **`ultra_glob` 为找一个子目录先把整个工作区走一遍**：`lib/**/*.js` 实测走了 3,822 个目录。新增「按 glob 固定前缀裁剪遍历起点」（排除项不参与裁剪），同一查询降到 3 个目录，`startDir` 现在出现在结果里。
+
+### 测试
+- **119 项单元断言全过**，**91 项 OPS 语义对齐断言全过**（`node test/ops-parity.mjs`）。对齐断言不是「调通就算过」，每条钉一个行为：revision 不匹配拒写、命中不唯一整体失败、dryRun 不碰磁盘、预检拦下已存在/同目标/相对 root、前缀裁剪只走子目录、GB18030 默认拒写、UTF-16 不当文本解码、大输出 spill 只回头尾。
+- 修正两处测试自身的问题：GBK 夹具被前一条 replace 用例真写脏（改用独立夹具 `gbk2.csv`）；「跳过 GBK 文件」的断言对象错了（实际跳过原因是二进制判定，改为断言 `binary >= 1`）。
+
 ## 0.3.1 — 2026-12-07
 
 两条「不会崩、但会让结论出错」的问题。

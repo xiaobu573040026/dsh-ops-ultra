@@ -30,6 +30,8 @@ const jsonFile = path.join(TMP, "s.json");
 fs.writeFileSync(jsonFile, JSON.stringify({ a: { b: [1, 2, 3] } }));
 const lockTarget = path.join(TMP, "lock.txt");
 fs.writeFileSync(lockTarget, "x");
+const csvFile = path.join(TMP, "s.csv");
+fs.writeFileSync(csvFile, "a,b\n1,2\n3,4\n");
 
 const cases = {
   ultra_search: { pattern: "$A && $A", path: "lib", limit: 5 },
@@ -56,6 +58,19 @@ const cases = {
   ultra_test: { command: "node -e process.exit(0)" },
   ultra_encoding: { action: "inspect", path: "lib", show: 3, limit: 50 },
   ultra_graph: { path: "lib" },
+  // 0.4.0 新增的 12 个工具（原冒烟表停在 0.3.x 的 23 个，这 12 个一直报 MISSING）
+  ultra_write: { content: "smoke\n", path: path.join(TMP, "w.txt"), dryRun: false },
+  ultra_files: { files: [{ path: "README.md", limit: 5 }] },
+  ultra_stat: { paths: ["README.md"] },
+  ultra_diff: { textA: "a\nb\n", textB: "a\nc\n" },
+  ultra_pathop: { action: "copy", paths: [lockTarget], to: path.join(TMP, "copied.txt"), dryRun: true },
+  ultra_batch: { action: "plan", operations: [{ op: "copy", path: lockTarget, to: path.join(TMP, "b1.txt") }] },
+  ultra_replace: { pattern: "OPS-ULTRA-SMOKE-NO-SUCH", path: "lib", replacement: "X", dryRun: true },
+  ultra_glob: { pattern: ["lib/*.js"], outputMode: "paths" },
+  ultra_grep: { pattern: "TOOLS", path: "lib", outputMode: "count" },
+  ultra_table: { path: csvFile },
+  ultra_sh: { command: "echo smoke", shell: "cmd" },
+  ultra_result: { action: "put", items: [1, 2, 3] },
 };
 
 const rows = [];
