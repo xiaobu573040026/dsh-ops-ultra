@@ -1,5 +1,20 @@
 # 更新日志
 
+## 0.5.4 — 2026-12-09
+
+用户反馈「DSH 内置预设只剩两个」。查下来 preset 没丢，但本包缺一个能把这件事说清的观测点。
+
+### 改进
+- **`ultra_doctor` 增加 `presets` 字段**：在插件作用域内直接调 `agentPresets.list()`，返回 server 端真实 roster（`id` / `name` / `order`）。此前只能用 `cordis_inspect_query` 看 loader 行与 config schema，看不到“到底注册成功了几个”——`list()` 是 `@Remote('list')` 方法，inspect 只给签名不能调用，于是「UI 只显示两个」无法自证。现在一次自检就能对照。
+- **`safeTool` 把 `serviceCtx` 作为第三个参数传给 execute**：诊断类工具需要 `ctx.get(name)` 取服务（如 `agentPresets`），此前 execute 只拿到 `(args, exec)`，服务取不到就只能靠猜。多传一个参数不影响既有工具签名。
+
+### 结论（本次实测）
+- `desktop` profile 下 `agentPresets.list()` 返回 **5 个**：`standard`(1) / `ptc`(2) / `minimal`(3) / `cordis`(4) / `ops-ultra-ptc`(7)。loader 层 5 条 preset entry 也都在。→ **预设没有丢，缺的是 UI 侧渲染**。
+- 顺手清掉 profile patch 里的 `selectedDefault: ops-ultra-ptc`（那是本包 v0.5.0 文档里建议的“把它设为默认”写法，会让默认模式偏向本包），恢复成只留 `default: standard`。
+
+### 测试
+- `npm test` **140/140**（58.9s）。
+
 ## 0.5.3 — 2026-12-09
 
 第三轮继续审 `ultra_audit` 与 `ultra_archive`。这两个能力 OPS 根本没有，也就不会有“抄得对不对”这种外部参照，只能自己拿探针实际跑。结果：行为都对，但**两处状态描述不诚实**。
