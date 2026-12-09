@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.5.5 — 2026-12-09
+
+接着 0.5.4 继续追「内置预设只剩两个」。上一版只能说清「注册层有 5 个」，说不清「为什么 UI 只画两个」—— 这次找到了组装层的断点。
+
+### 改进
+- **`ultra_doctor` 增加 `compositions` 字段**：调 `agentPresets.compositionInventory()`，返回每个 preset 的 `{id, isDefault, broken?, rows[]}`。`list()` 只给摘要，看不出缺哪个插件；这个才给出组装出来的 loader 行清单与断点原因。两个方法都没有 `@Remote` 装饰，只能由 host 侧插件调用。
+- **`presets` 字段改为带 `keys` / `fields`**：把 roster 对象上的全部键打出来（对象只给键名、数组给长度，保持无损 JSON）。只取 `id/name/order` 等于没测，真正的过滤依据藏在别的字段里。
+
+### 结论（本次实测）
+
+| preset | isDefault | rows | broken |
+|---|---|---:|---|
+| standard | true | 29 | — |
+| ptc | false | 30 | — |
+| minimal | false | 9 | `persistent-pwsh (@deepseek-ai/dsh-tool-pwsh-persistent): waiting for terminals` |
+| cordis | false | 29 | — |
+| ops-ultra-ptc | false | 29 | — |
+
+四个 preset 组装完整，只有 `minimal` 断在 `terminals` 服务上。根因在 DSH 自带的 `@deepseek-ai/dsh-experimental-terminal-bundle`：它的 patch 用 `isolate: { terminals: true }` 把终端服务关在 `optional-persistent-terminals` 组内，组外的 `persistent-pwsh` 永远等不到，于是 `minimal` 被标 `broken`、被 UI 过滤。这与本包无关（本包不依赖 terminals）。
+
+### 修复
+- 本地把该 bundle 的 `isolate: { terminals: true }` 两行删除（备份 `work/tmp/terminal-bundle-cordis.patch.yml.bak`），使 `terminals` 在全局可见。需重启 DSH 生效；重启后再看 `ultra_doctor` 的 `compositions` 里 `minimal` 是否还带 `broken`。
+
+### 测试
+- `npm test` **140/140**（32.2s）。
+
 ## 0.5.4 — 2026-12-09
 
 用户反馈「DSH 内置预设只剩两个」。查下来 preset 没丢，但本包缺一个能把这件事说清的观测点。

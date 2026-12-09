@@ -1,20 +1,44 @@
 {
   "name": "dsh-ops-ultra",
-  "version": "0.5.4",
+  "version": "0.5.5",
   "description": "为 DeepSeekRuntime 补齐手脚：文件读写与批处理（revision 防覆盖、精确编辑全或无）、diff/stat/表格直读、命令与后台作业、结构化代码搜索与重写、跨文件正则、JSON/YAML/CSV、进程与端口、数据库、归档、文档抽取、OCR、剪贴板、通知、证书与 DNS，以及跨后端的写者锁、审计与自检。",
   "license": "MIT",
   "author": "xiaobu573040026",
   "type": "module",
   "main": "./lib/index.js",
-  "exports": { ".": "./lib/index.js", "./package.json": "./package.json" },
-  "files": ["lib", "cordis.patch.yml", "README.md", "CHANGELOG.md", "LICENSE"],
-  "keywords": ["dsh", "dsh-plugin", "deepseek-harness", "ast-grep", "code-search", "agent-tools", "capability", "audit"],
-  "engines": { "node": ">=22" },
+  "exports": {
+    ".": "./lib/index.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "ast-grep",
+    "code-search",
+    "agent-tools",
+    "capability",
+    "audit"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
   "scripts": {
     "test": "node --test test/*.test.mjs",
     "check": "node --check lib/index.js",
     "smoke": "node test/smoke.mjs",
     "smoke:all": "node test/smoke-all.mjs"
   },
-  "dsh": { "bundle": { "patch": "./cordis.patch.yml" } }
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  }
 }
