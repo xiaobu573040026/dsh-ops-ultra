@@ -10,6 +10,7 @@ import { grepAction, globAction } from "../lib/tools/globgrep.js";
 import { procAction } from "../lib/tools/proc.js";
 import { structuredAction } from "../lib/tools/structured.js";
 import { httpProbe } from "../lib/tools/net.js";
+import { tableAction } from "../lib/tools/table.js";
 
 const here = process.cwd();
 
@@ -127,4 +128,20 @@ test("net: httpProbe 的 method 与 readBody 真实生效（本地回环）", as
   } finally {
     await new Promise((r) => srv.close(r));
   }
+});
+
+test("table: 表头比数据窄时补出合成列名，不丢多出的列", async () => {
+  const r = tableAction({ text: "x,y\n1,2,3" });
+  assert.equal(r.ok, true);
+  assert.equal(r.width, 3);
+  assert.deepEqual(r.columns.map((c) => c.name), ["x", "y", "col3"]);
+  assert.deepEqual(r.rows[0], { x: "1", y: "2", col3: "3" });
+});
+
+test("table: offset 越界时 nextOffset 为 null，不谎报还有下一页", async () => {
+  const r = tableAction({ text: "a,b\n1,2\n3,4", offset: 99 });
+  assert.equal(r.ok, true);
+  assert.equal(r.returned, 0);
+  assert.equal(r.nextOffset, null);
+  assert.equal(r.truncated, false);
 });
