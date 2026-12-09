@@ -71,14 +71,15 @@ plugin_manager({ action: "set_plugin", target: "include:ops-ultra", enabled: tru
 ## 五、仍然不如它的地方（如实记录）
 
 1. **原生二进制性能**：dsh-ops 的文件操作走 Rust worker，本包是纯 Node（读文件、正则、glob 都是 JS 实现）。单文件小操作差别可忽略，几十万文件的极限吞吐它更快。
-2. **PTC 通道集成**：它能往 PTC preset 注入 scoped SDK binding（`load_sdk` / `discover_tools`），本包不做，也不打算做。
+2. **PTC 的 scoped SDK 绑定**：OPS 的 PTC 模式除了「一个块调多个工具」，还能往块内注入 SDK（`load_sdk` / `discover_tools`），让代码直接 import 绑定的工具并拿到类型提示。本包的 **PTC 模式已注册**（`preset-ops-ultra-ptc` → **OPS Ultra (PTC)**，见 README 与 CHANGELOG 0.5.0），工具调用走宿主执行器，但没有这套块内 SDK 注入 —— 需要它时，本包无替代。
 3. **`ops_read_files` 的 offset 语义细节**：本包的 `until` 表示「读到这里为止（含）」，OPS 用 `limit` 计数；两边都能表达同一件事，但参数名不同，迁移时要注意。
 
 4. **写入 CAS 是可选而非强制**：OPS 的 `write_file`/`edit_file` 每次写入都要求 `expectedRevision`，本包是可选（细节见上一节）。要绝对防并发覆盖，得自己传。
 
 这四条不影响「日常替代」，影响的是「极限吞吐」「PTC 场景」与「调用方纪律」。
 
-已缩小的差距（两轮补齐）：
+已缩小的差距（三轮补齐）：
+- **PTC 模式已补上**：`cordis.patch.yml` 注册了 `preset-ops-ultra-ptc`，新建会话可选 **OPS Ultra (PTC)**，工具面与官方 PTC 组合一致（含 `tool-executor-ptc`）。差的只是块内 scoped SDK 注入（见上一条）。
 - `glob` 现在支持 `kind:"directory"`，能列空目录（OPS 靠这条做目录发现），而不是只能列文件。
 - `stat` 的哈希改为 1 MiB 分块同步流式（`sha256FileSync`），大文件不再整读进堆 —— 这是 OPS 用 Rust 流式 SHA-256 换来的优势，纯 Node 也能做到。
 - `ultra_write` 补齐了 OPS 的 `write_file` + `edit_file` 两个工具位，现在 20 个 OPS 工具都有对应实现，无一空缺。

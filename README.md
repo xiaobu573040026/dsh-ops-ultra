@@ -123,6 +123,8 @@ ultra_graph({ path: "src" })
 
 ## 安装
 
+> 装好之后，除了 36 个 `ultra_*` 工具，还会多出一个 Agent 模式 **OPS Ultra (PTC)**（id `ops-ultra-ptc`，order 7）：它的工具面与官方 PTC 模式相同，区别只在于工具来自本包。新建会话时在模式选择器里选它即可。
+
 ### 方式一：注册成 profile bundle（推荐）
 
 把本包放进 DSH profile 的依赖与 bundle 列表：
@@ -179,6 +181,34 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 2. 桥读完文件后先看 `diskChanged`，为真就先 `revert_file` 再改；
 3. 跨工具改同一文件前，`ultra_lock status` 看一眼有没有人在写。
 
+## PTC 模式（与 OPS 的 `ops-ptc` 对齐）
+
+OPS 除了工具，还带一个叫 `ops-ptc` 的模式。它的作用是把「一次调用一个工具」变成「一个代码块里批量调工具」：模型写 `search("a")` 和 `read_file(...)`，执行器在宿主侧跑完再一次性回结果，省掉每步一轮往返。
+
+本包把这一层也接住了，做法是**注册一个 preset，不改 DSH 本体**：
+
+```yaml
+- insert:
+    - id: ops-ultra
+      name: dsh-ops-ultra
+      disabled: false
+    - id: preset-ops-ultra-ptc          # ← 新增：注册一个 agent preset
+      name: '@deepseek-ai/dsh-agent-preset'
+      config:
+        id: ops-ultra-ptc
+        name: 'OPS Ultra (PTC)'
+        order: 7
+        plugins: [...]                  # 23 行，照抄官方 PTC 组合，含 tool-executor-ptc
+```
+
+为什么不用 `presets/` 目录？因为 `plugin_manager list_bundles` 的 rows 显示官方四个 preset 全部是 `include:preset-*` 这样的 loader row，说明 preset 是从 patch 层生成 row 后加载的；目录不是工作入口。写进 `cordis.patch.yml` 是已经验证过的那条通道。
+
+边界说清楚：
+
+- preset 只是**工具白名单 + 执行器选择**，能力本体仍是全局那一份 `ultra_*`；
+- preset 里**不要**再插 `dsh-ops-ultra`，否则同一个工具会注册两次；
+- 只有新建会话能选模式，已在跑的会话不会被切过去（DSH 的 preset 在会话创建时确定）。
+
 ## 与外部生态的关系
 
 这个包不试图吞掉所有 MCP server —— 那会引入几十个常驻子进程和无休止的工具重名。它只做「零进程、必装、与官方原语互补」的那部分；其余能力按需外挂。
@@ -210,7 +240,7 @@ ultra_lock { action: "acquire", path: "src/app.ts", owner: "agent-b" }
 
 ```bash
 npm test        # 119 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档、测试运行器，含针对已修缺陷的回归
-node test/ops-parity.mjs  # 91 项 OPS 语义对齐断言：写/读/改/查/比/跑逐条对行为，不是「能跑就算过」
+node test/ops-parity.mjs  # 98 项 OPS 语义对齐断言：写/读/改/查/比/跑逐条对行为，不是「能跑就算过」
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
 npm run smoke:all  # 36 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）

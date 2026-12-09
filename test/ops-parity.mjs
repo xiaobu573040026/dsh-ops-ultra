@@ -257,6 +257,17 @@ const agOk = agPath === null
   || (path.isAbsolute(agPath) && (process.platform !== "win32" || /\.(cmd|bat|exe|com)$/i.test(agPath)));
 check("exec: resolveCommand 返回可直接 spawn 的绝对路径", agOk, String(agPath));
 
+// 并行跑 119 个测试时同一命令会被并发解析多次；没缓存就是 N 条 where 抢预算，
+// 一旦超时，ast-grep 会被误判为不存在并退到已废弃的 sg（打印 deprecation、退出码语义不同）。
+const tCache = Date.now();
+const agPath2 = await resolveCommand("ast-grep");
+const cacheMs = Date.now() - tCache;
+check(
+  "exec: resolveCommand 命中进程内缓存（第二次不再 spawn where）",
+  agPath2 === agPath && cacheMs < 100,
+  `first=${agPath} second=${agPath2} ms=${cacheMs}`,
+);
+
 // ---------- 汇总 ----------
 fs.rmSync(tmpRoot, { recursive: true, force: true });
 console.log("\n=== parity: total=" + (pass + fail) + " pass=" + pass + " fail=" + fail + " ===");

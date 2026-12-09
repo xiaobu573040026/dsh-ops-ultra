@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.5.0 — 2026-12-09
+
+这一版补的不再是工具，而是**模式**。OPS 除了 16 个 `ops_*` 工具，还交付了一个 Agent 模式 `ops-ptc`（PTC：工具调用写进代码块，一个块里批量跑多个工具）。工具面补齐之后，这是最后一块没有被接住的东西，现在接住了：本包 `cordis.patch.yml` 多了一条 `preset-ops-ultra-ptc` 行，注册出名为 **OPS Ultra (PTC)** 的模式。
+
+### 新增
+- **以 loader row 注册 agent preset，不改 DSH 本体**。`plugin_manager list_bundles` 的 rows 显示官方四个 preset 都是 `{rowId: preset-*, moduleName: "@deepseek-ai/dsh-agent-preset", entryId: "include:preset-*"}` 形态 —— preset 不是靠扫描 `presets/` 目录加载的，而是 patch 层 `- insert:` 生成 `include:*` row 后由 loader 认领。于是本包在自己的 `cordis.patch.yml` 里追加同形一行：23 个 plugin 行照抄官方 PTC 组合（persona / agent-instructions / time-context / tool-bash / tool-pwsh / tool-fs / tool-fs-search / tool-jobs / tool-schedule / skill-filesystem / tool-skill / command-goal / tool-goal / planning / compaction / delegation / tool-ask-user / tool-todo / tool-web / **tool-executor-ptc** / present / tool-plugin-manager / tool-plugin-market），身份改为 `id: ops-ultra-ptc`、`name: 'OPS Ultra (PTC)'`、`order: 7`。
+- **不重复插本插件**：preset 只声明执行器与工具白名单，`ultra_*` 仍由全局 patch 层的那一份提供。若在 preset 里再插 `dsh-ops-ultra`，会得到第二个实例。
+- `work/tmp/append-preset.mjs` 与 `work/tmp/check-yaml.py`：按行拼接（两边 insert 子项缩进同为 4 空格，无需重排）、并把 `!!js` 标签替换后再用 PyYAML 校验结构的脚本（`!!js` 是 loader 私有标签，PyYAML 直接解析会误报）。
+
+### 验证
+- 热重载（`plugin_manager set_plugin target=include:ops-ultra false → true`，两次均 `application: applied`）后，`cordis_inspect_query host/Config listConfigs{name:"@deepseek-ai/dsh-agent-preset"}` 返回 5 条：官方 `preset-standard` / `preset-ptc` / `preset-minimal` / `preset-cordis`，加 `include:preset-ops-ultra-ptc`（`status: "schema"`，即定义可解析）。
+- 同一次重载后 `ultra_doctor` 仍 `ok: true`，`ultra_*` 全部在位 —— preset row 与主 row 互不干扰。
+- YAML 结构自检：`insert_ids ['ops-ultra','preset-ops-ultra-ptc']`、`preset_plugins 23`、`has_ptc_executor True`，文件 140 行 / 7184 字节，无 tab。
+
+### 修复（发布前回归抓到的两个并行失败）
+`npm test` 从 119/119 掉到 117/119，且**单文件跑全过** —— 典型「单文件过、全量并行挂」。根因不是 ast-grep 装坏，而是探测链路在并发下被饿死：
+
+- **`resolveCommand` 无缓存 + `where` 超时 5s 太短**：并行 119 个测试文件时 `where` 要排队，5s 一到就返回 null，`sense` 于是退回旧命令名 `sg` —— 而 ast-grep 0.51.3 的 `sg` 会往 stdout 打 `WARNING: sg is deprecated`，其「无匹配」退出码语义也与新名不同，测试据此判失败。修法：`resolveCommand` 加 Promise 缓存（同一命令进程内只 spawn 一次 `where`），超时提到 20s；`resetCommandCache()` 同时清该缓存。
+- **`caps.js` 串行探测**：12 条 `hasCommand + --version` 顺序跑，每条都可能吃满超时，`ultra_doctor` 测试 84.5s、`capabilities` 测试 67.9s 并因此误报「node 不存在」。改成 `Promise.all` 并发 + 单条超时 20s。
+- 结果：`npm test` **119/119**（108s，此前 135s 带 2 挂），`capabilities` 25.9s 通过，`ultra_doctor` 33.3s 通过；`node test/ops-parity.mjs` **98/98**（新增一条「第二次解析命中缓存、不得重 spawn where」断言）。
+
+### 说明
+- UI 的「模式」列表是否立即出现 **OPS Ultra (PTC)** 取决于客户端 roster 刷新；host 侧 Config 目录已确认加载，新建会话时可在模式选择器里选它。
+- `presets/` 子目录已删除：两个通道会注册同一个 patch id，只保留已验证的那一个（`cordis.patch.yml`）。
+- 本包**没有**块内 scoped SDK 注入（`load_sdk` / `discover_tools`），PTC 模式里仍用工具调用语法 —— 这是与 OPS 模式仅剩的一处能力差（见 docs/ops-parity.md 第五节）。
+
 ## 0.4.2 — 2026-12-08
 
 全量测试跑绿之后我又连跑三轮：**同一份代码，单文件跑过、全量并行跑挂**。这类只在并行下出现的失败最容易被误判成「偶发」，实际是真实竞态。
