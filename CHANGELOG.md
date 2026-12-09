@@ -1,5 +1,17 @@
 # 更新日志
 
+## 0.5.3 — 2026-12-09
+
+第三轮继续审 `ultra_audit` 与 `ultra_archive`。这两个能力 OPS 根本没有，也就不会有“抄得对不对”这种外部参照，只能自己拿探针实际跑。结果：行为都对，但**两处状态描述不诚实**。
+
+### 改进（只改如实性，不改行为）
+- **`ultra_audit` 的 `query` 补 `skippedLines`**：审计文件被外部截断或写坏时，坏行本来就会被跳过（这点是对的），但以前完全不说 —— 调用方会以为历史完整。现在把丢掉的坏行数如实报出来（探针：追加 `{broken json` 后 `skippedLines: 1`，`count` 不受污染）。
+- **`ultra_archive` 的 `create` 区分 `created` 与 `replaced`**：目标归档已存在时 `tar` 本来就会直接覆盖，但 `state` 一直写 `created`，还会带 `bytes`，看起来像新建的文件。现在已存在时返回 `state: "replaced"` + `overwrote: true`。
+
+### 测试
+- `test/params.test.mjs` 增 2 条：audit 坏行计数与过滤；archive 二次 create 的 `replaced`/`overwrote`、缺 `confirm` 拒绝。
+- `npm test` **140/140**。
+
 ## 0.5.2 — 2026-12-09
 
 第三轮审查（针对 OPS 根本没提供的能力）在 `ultra_table` 上查出一个**静默丢数据**的真 bug。

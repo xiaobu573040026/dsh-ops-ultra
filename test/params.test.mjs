@@ -2,10 +2,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, appendFileSync, mkdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hashAction } from "../lib/tools/data.js";
+import { hashAction, archiveAction } from "../lib/tools/data.js";
+import { record as auditRecord, query as auditQuery } from "../lib/core/audit.js";
 import { grepAction, globAction } from "../lib/tools/globgrep.js";
 import { procAction } from "../lib/tools/proc.js";
 import { structuredAction } from "../lib/tools/structured.js";
@@ -144,4 +145,47 @@ test("table: offset 越界时 nextOffset 为 null，不谎报还有下一页", a
   assert.equal(r.returned, 0);
   assert.equal(r.nextOffset, null);
   assert.equal(r.truncated, false);
+});
+
+test("audit: 坏行被跳过并计入 skippedLines，不静默丢历史", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "opsu-audit-"));
+  try {
+    auditRecord({ cwd: dir, tool: "ultra_write", action: "write", path: "a.txt", ok: true, ms: 3 });
+    auditRecord({ cwd: dir, tool: "ultra_delete", action: "remove", path: "b.txt", ok: false, ms: 9 });
+    appendFileSync(join(dir, ".ops-ultra", "audit.jsonl"), "{broken json\n", "utf8");
+    const q = auditQuery({ cwd: dir });
+    assert.equal(q.ok, true);
+    assert.equal(q.count, 2);
+    assert.equal(q.total, 2);
+    assert.equal(q.skippedLines, 1);
+    assert.deepEqual(q.entries.map((e) => e.tool), ["ultra_write", "ultra_delete"]);
+    const filtered = auditQuery({ cwd: dir, tool: "ultra_delete" });
+    assert.equal(filtered.count, 1);
+    assert.equal(filtered.entries[0].ok, false);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("archive: 目标已存在时如实报 replaced 而不是 created", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "opsu-arch-"));
+  try {
+    const src = join(dir, "src");
+    mkdirSync(src, { recursive: true });
+    writeFileSync(join(src, "x.txt"), "one", "utf8");
+    const zip = join(dir, "pack.zip");
+    const first = await archiveAction({ action: "create", cwd: dir, from: src, out: zip, confirm: true });
+    assert.equal(first.ok, true);
+    assert.equal(first.state, "created");
+    assert.equal(first.overwrote, false);
+    const second = await archiveAction({ action: "create", cwd: dir, from: src, out: zip, confirm: true });
+    assert.equal(second.ok, true);
+    assert.equal(second.state, "replaced");
+    assert.equal(second.overwrote, true);
+    const noConfirm = await archiveAction({ action: "create", cwd: dir, from: src, out: join(dir, "n.zip") });
+    assert.equal(noConfirm.ok, false);
+    assert.match(noConfirm.reason, /confirm/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

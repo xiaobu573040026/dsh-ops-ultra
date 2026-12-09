@@ -6,7 +6,7 @@
 
 ```bash
 cd projects/ops-ultra
-npm test          # 期望 tests 138 / pass 138 / fail 0
+npm test          # 期望 tests 140 / pass 140 / fail 0
 npm run smoke:all # 期望 total=24 pass=21 expected-miss=2 skip=1 fail=0
 ```
 
