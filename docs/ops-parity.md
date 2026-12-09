@@ -52,8 +52,8 @@
 
 ```bash
 cd projects/ops-ultra
-npm test                    # 119 项断言：119 pass / 0 fail
-node test/ops-parity.mjs    # 97 项 OPS 语义对齐断言：97 pass / 0 fail
+npm test                    # 136 项断言：136 pass / 0 fail
+node test/ops-parity.mjs    # 98 项 OPS 语义对齐断言：98 pass / 0 fail
 node test/smoke-all.mjs     # 36 个工具逐个 execute，打印 PASS / EXPECTED-MISS / SKIP
 ```
 

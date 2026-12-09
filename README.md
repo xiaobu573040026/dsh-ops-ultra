@@ -4,7 +4,7 @@
 
 零常驻进程 —— 不拉起 MCP 子进程、不占端口；36 个工具全部由本包自己实现，不依赖任何已卸载的插件。
 
-> **当前版本 0.4.2**（2026-12-08）· 验证状态：`npm test` 119/119，`node test/ops-parity.mjs` 97/97 条 OPS 语义断言，`node test/smoke-all.mjs` 36 个工具 pass=33 / fail=0（另 2 个缺 OCR/文档引擎、1 个为避免弹通知而跳过）。逐条明细见 [CHANGELOG.md](CHANGELOG.md)，与 OPS 的差异见 [docs/ops-parity.md](docs/ops-parity.md)。
+> **当前版本 0.5.1**（2026-12-09）· 验证状态：`npm test` 136/136，`node test/ops-parity.mjs` 98/98 条 OPS 语义断言，`node test/smoke-all.mjs` 36 个工具 pass=33 / fail=0（另 2 个缺 OCR/文档引擎、1 个为避免弹通知而跳过）。逐条明细见 [CHANGELOG.md](CHANGELOG.md)，与 OPS 的差异见 [docs/ops-parity.md](docs/ops-parity.md)。
 
 ## 为什么还需要它
 
@@ -239,7 +239,7 @@ OPS 除了工具，还带一个叫 `ops-ptc` 的模式。它的作用是把「�
 ## 开发
 
 ```bash
-npm test        # 119 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档、测试运行器，含针对已修缺陷的回归
+npm test        # 136 项断言：执行器、能力探测、AST、正则、结构化数据、git、网络、进程、数据库、归档、锁、审计、文档、测试运行器，含针对已修缺陷的回归
 node test/ops-parity.mjs  # 98 项 OPS 语义对齐断言：写/读/改/查/比/跑逐条对行为，不是「能跑就算过」
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁

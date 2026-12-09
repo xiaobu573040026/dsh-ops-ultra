@@ -1,5 +1,21 @@
 # 更新日志
 
+## 0.5.1 — 2026-12-09
+
+这一版不加工具，只把「实现了、但从没被真正验证过」的分支补上，并在过程中修掉一个真 bug。
+
+### 修复
+- **`ultra_http` 的 `readBody: true` 只读不返**：`httpProbe` 算出 `bodyPreview = (await res.text()).slice(0, 4000)`，却从未放进返回值 —— 开了 `readBody` 也只是白读一遍正文。现在返回 `body` / `bodyBytes` / `bodyTruncated`；`body: null` 表示 HEAD 请求或未开 `readBody`，`bodyTruncated: true` 表示原文超过 4000 字符。
+
+### 测试
+- `test/branches.test.mjs`（10 条）：git 的 9 个 action 逐个真跑（`log` / `diff` 含 `--cached` 与 `-- file` / `blame -L` / `branch` / `show` / `remote` / `tag` / `conflict` / `stash`）；`net.probe` 的关闭端口与三个越界端口；`result.prune` 用 `ttlMs: 1` 制造过期；`glob kind:directory` 只回目录且带 `kind` 字段。
+- `test/params.test.mjs`（7 条）：hash 四算法对已知向量、非法 algo 拒绝并列出支持项；grep 的 `files_with_matches` / `count` / `summary`；glob 的 `sort:modified` 与 `outputMode:both`；`proc find`；`json convert → csv/yaml`；`httpProbe` 本地回环（GET / HEAD / POST / OPTIONS、`readBody` 开与关、服务端实收 5 次请求）。
+- 审计方法：`work/tmp/coverage-audit.mjs` 统计 36 个 `ultra_*` 在测试里的出现次数（36/36 有提及，零覆盖 0）；`work/tmp/action-audit.mjs` 抽出 78 个 enum 值，其中 34 个被 `action:"x"` 真调用 —— 剩下多数是参数值，真 action 缺口就是上面补掉的四类。
+- 结果：`npm test` **136/136**（28.1s，全量并行）。
+
+### 说明
+- `ultra_db` 的 `allowWrite` 已废弃：只读走 `action: query`，写必须 `action: exec` + `confirm: true`。旧实现允许 `query` 带 `allowWrite` 执行写语句，是漏洞，已修。
+
 ## 0.5.0 — 2026-12-09
 
 这一版补的不再是工具，而是**模式**。OPS 除了 16 个 `ops_*` 工具，还交付了一个 Agent 模式 `ops-ptc`（PTC：工具调用写进代码块，一个块里批量跑多个工具）。工具面补齐之后，这是最后一块没有被接住的东西，现在接住了：本包 `cordis.patch.yml` 多了一条 `preset-ops-ultra-ptc` 行，注册出名为 **OPS Ultra (PTC)** 的模式。
