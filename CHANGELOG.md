@@ -1,5 +1,44 @@
 # 更新日志
 
+## 0.5.7 — 2026-12-10
+
+0.5.6 修好了「四张卡」；这一版把 minimal 的「加载失败」定位到具体一行，并修正了 0.5.5 的一个错误结论。
+
+### 修正上一版的结论（可证伪）
+- 0.5.5 把 minimal 的 `broken` 归因于「DSH 自带的 `@deepseek-ai/dsh-experimental-terminal-bundle` 用 `isolate: { terminals: true }` 把服务关在组内」。**这个结论不成立**：0.5.5 的回滚已把该 bundle 从 profile 移除（`cordis.patch.yml` 里已无 `terminal-bundle`），`minimal` 今天仍报同一条 `broken`；而 `readDocument('minimal')` 拿到的**原生定义**里，`isolate: { terminals: true }` 就在 minimal 自己的 `persistent-shell` 组上（全文 2734 字节），与外部 bundle 无关。
+- 结论更正为：这是**内置 minimal 定义自身的缺陷**——组内 `isolate` 后必须由组内 `pty` 提供 `terminals`，而 `pty` 没有被实例化。
+
+### 实测证据（`ultra_doctor` 新增 `brokenRows`）
+`brokenRows` 把 broken composition 的 9 行全部摊开：
+
+| row | enabled | fiberState |
+|---|---|---|
+| dsh-persona | true | 2 (active) |
+| dsh-tool-fs | true | 2 (active) |
+| dsh-compaction-basic | false | null |
+| dsh-command-compact | false | null |
+| **dsh-terminal (pty)** | **false** | **null** |
+| dsh-terminal-bash | false | null |
+| dsh-tool-bash-persistent | false | null |
+| dsh-terminal-bash (pwsh 方言) | false | null |
+| **dsh-tool-pwsh-persistent** | **true** | **0 (pending)** |
+
+组内唯一的 terminals 提供者 `pty`（`@deepseek-ai/dsh-terminal`，纯 JS `TerminalSessionService`，peer 依赖只有 dsh-agent/brand/error/cordis，**没有 node-pty 原生依赖**）`enabled=false / fiberState=null`，即它的 fiber 从未创建；组内 `persistent-pwsh` 因此停在 `fiberState=0` 等 terminals。
+
+### 改进
+- `ultra_doctor` 新增 `brokenRows`：只把带 `broken` 的那个 composition 的 rows 全量输出（其余 composition 的 rows 只保留 `fiberState !== null && fiberState !== 2` 的行，避免 126 行噪音淹没故障行）。
+- `inventory.documents` 的 `content` 统一截断到 120 字符（此前 minimal 给 6000 字符，单次输出过大会把后面的字段挤掉）。
+- `AgentPresetCompositionRow` 字段确认：`{entryId, moduleName, enabled: boolean|'conditional', condition?, fiberState?}`，`fiberState` 2=active、0=pending、null=未实例化。
+
+### 边界
+- 本插件仍**不向任何 preset row 注入 terminals 依赖、不修改内置 minimal 定义**。
+- 修 minimal 只能改内置定义（去掉 `persistent-shell` 组的 `isolate`，或把 `pty` 移到组外让它注册到父层），属上游改动，不在本包范围。
+
+### 验证
+- `npm test` 140/140、`node test/ops-parity.mjs` 98/98（均为本次改动后的实测）。
+
+---
+
 ## 0.5.6 — 2026-12-10
 
 0.5.5 找到「UI 只画两个」的组装断点；这一版把它修好了，并复盘出真正的根因链。
