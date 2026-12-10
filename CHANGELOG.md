@@ -1,5 +1,44 @@
 # 更新日志
 
+## 0.5.8 — 2026-12-10
+
+0.5.7 把 minimal 的 `broken` 归因到 `isolate: { terminals: true }`。这一版用两次实验推翻它，并给出真正生效的修法。
+
+### 推翻 0.5.7 的归因
+- 实验一：按 0.5.7 的方向，覆盖 `preset-minimal` 去掉 `persistent-shell` 组上的 `isolate`（保留组内 `pty`）。重载后 `broken` 仍是 `persistent-pwsh (@deepseek-ai/dsh-tool-pwsh-persistent): waiting for terminals`，`brokenRows` 里 `dsh-terminal` 仍是 `enabled:false / fiberState:null`。→ **isolate 不是原因**。
+- 实验二：`cordis_inspect_query`（host / Config / `listConfigs {name:"@deepseek-ai/dsh-terminal"}`）只返回一个 entry：`include:optional-terminal-registry`（`patchId: optional-terminal-registry`），**status: `inactive`**。→ PTY 提供者在 Loader 层从未激活，与 preset 的组结构无关；同一时刻 `optional-terminal-panel` 也一直 `pending (waiting for service: terminals)`，两处症状同源。
+
+### 修法（已验证）
+覆盖 `preset-minimal`，把 `persistent-shell` 组（`pty` + `dsh-terminal-bash` 两个方言行 + `dsh-tool-bash-persistent` + `dsh-tool-pwsh-persistent`）整体换成不需要 PTY 的 `@deepseek-ai/dsh-tool-pwsh`：
+
+```yaml
+- id: preset-minimal
+  name: "@deepseek-ai/dsh-agent-preset"
+  config:
+    id: minimal
+    order: 3
+    plugins:
+      - id: persona
+        name: "@deepseek-ai/dsh-persona"
+        config: { prefix: You are a helpful software engineer assistant., complete: true, includeRuntimeContext: false }
+      - id: tool-fs
+        name: "@deepseek-ai/dsh-tool-fs"
+        config: { read: false, readImage: true, write: false, edit: false }
+      - id: compaction
+        name: cordis:group
+        group: true
+        isolate: { compaction: true }
+        config:
+          - { id: compaction-basic, name: "@deepseek-ai/dsh-compaction-basic", disabled: true }
+          - { id: command-compact, name: "@deepseek-ai/dsh-command-compact", disabled: true }
+      - id: tool-pwsh
+        name: "@deepseek-ai/dsh-tool-pwsh"
+        config: { timeoutMs: 300000 }
+```
+
+- 重载后 `ultra_doctor`：`presets` 里 minimal **不再带 `broken` 字段**；`compositions` 里 minimal 的 `broken` 消失、`rows` 变为 5 行且全部 active（`rows: []`）；**`brokenRows` 为 `null`**；`inventory.documents` 里 minimal 缩到 667 字节（覆盖版）。
+- 代价：minimal 失去持久 shell（`dsh-tool-pwsh-persistent` 的会话复用与后台作业上下文），换来它**可用**。若将来 `optional-terminal-registry` 能激活，把 `tool-pwsh` 换回 `persistent-shell` 组即可恢复。
+
 ## 0.5.7 — 2026-12-10
 
 0.5.6 修好了「四张卡」；这一版把 minimal 的「加载失败」定位到具体一行，并修正了 0.5.5 的一个错误结论。

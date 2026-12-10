@@ -121,6 +121,29 @@ ultra_graph({ path: "src" })
 
 > 每次升级后在宿主里确认工具真的能用：[docs/verify-host.md](docs/verify-host.md) 有 8 条验收清单，每条都写了期望输出和失败时先看哪个字段。
 
+## 内置 minimal 加载失败时怎么修
+
+现象：模式选择器里 minimal 显示「加载失败」，或 `ultra_doctor` 的 `presets` 里 minimal 带 `broken: "persistent-pwsh (@deepseek-ai/dsh-tool-pwsh-persistent): waiting for terminals"`。
+
+根因（本机 2026-12-10 实测）：minimal 的 `persistent-shell` 组依赖 PTY —— 组内 `pty`（`@deepseek-ai/dsh-terminal`，纯 JS 的 backend registry）+ 两方言的 `@deepseek-ai/dsh-terminal-bash` + `@deepseek-ai/dsh-tool-pwsh-persistent`。而 `@deepseek-ai/dsh-terminal` 在 Loader 里只有一个 entry `include:optional-terminal-registry`，状态 `inactive`：
+
+```
+cordis_inspect_query(host, Config, listConfigs{name:"@deepseek-ai/dsh-terminal"})
+→ entries: [{ id: "include:optional-terminal-registry", status: "inactive" }]
+```
+
+于是 `pty` 的 fiber 从未创建（`enabled:false / fiberState:null`），组内 `persistent-pwsh` 停在 `fiberState:0` 等 `terminals`。同一时刻 `optional-terminal-panel` 也一直 `pending (waiting for service: terminals)` —— 两处同源。
+
+排除法：把该组的 `isolate: { terminals: true }` 去掉后重载，`broken` 不变、`pty` 仍 `enabled:false`。**isolate 不是原因。**
+
+修法：在 profile patch 里覆盖 minimal，把整组换成不需要 PTY 的 `@deepseek-ai/dsh-tool-pwsh`（完整片段见 CHANGELOG 0.5.8；本机用的追加脚本在 `work/tmp/append-minimal.mjs`）。覆盖并热重载后：
+
+- `ultra_doctor.presets` 里 minimal 不再有 `broken`
+- `ultra_doctor.brokenRows` 变成 `null`
+- `ultra_doctor.compositions` 里 minimal 的 `rows` 全 active
+
+代价是 minimal 失去持久 shell（`dsh-tool-pwsh-persistent` 的会话复用）。若上游修好 `optional-terminal-registry`，把 `tool-pwsh` 换回 `persistent-shell` 组即可。
+
 ## 安装
 
 > 装好之后，除了 36 个 `ultra_*` 工具，还会多出一个 Agent 模式 **OPS Ultra (PTC)**（id `ops-ultra-ptc`，order 7）：它的工具面与官方 PTC 模式相同，区别只在于工具来自本包。新建会话时在模式选择器里选它即可。
