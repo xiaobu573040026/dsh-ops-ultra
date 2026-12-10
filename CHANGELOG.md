@@ -1,5 +1,29 @@
 # 更新日志
 
+## 0.5.9 — 2026-12-10
+
+0.5.8 修好了极简模式的 broken。这一版补上「为什么持久 shell 修不回来」的诊断通道与结论，并明确给出替代。
+
+### 诊断通道（ultra_doctor 新增字段）
+- presets：每个 preset 的全部字段名与值摘要（对象只给键名）。
+- compositions[].rows：只保留 fiberState 不等于 2 的行（moduleName / enabled / fiberState），126 行噪音不再淹掉卡住的那一行。
+- brokenRows：compositionInventory() 里带 broken 的 composition 的全量行。
+- liveCompositions：inspectCompositions(ctx) 的实时结果（与启动快照对比，区分「真的断」与「启动时序残留」）。
+- inventory.documents：每个 preset 的 YAML 全文（minimal 这类短文档）或前 160 字节（长文档）。
+
+### 调查结论：极简的原生持久 shell 在本机不可恢复
+- cordis_inspect_query（host / Config / listConfigs {name:"@deepseek-ai/dsh-terminal"}）在三种不同的 patch 状态下都只返回一条 include:optional-terminal-registry，status 恒为 inactive。
+- 若把 minimal 覆盖删掉恢复原生，pty 行根本不进 Config 列表，而 optional-terminal-panel 继续 pending (waiting for service: terminals) —— 说明 isolate 组内的 PTY 提供者对宿主不可见、也从未激活。
+- 往 profile patch 注入 cordis:group（registry + terminal-bash + terminal-pwsh + tool-terminal），两次重载后三行仍全部 inactive；去掉 !!js disabled 再试一次，结论不变。
+- 三条路径全部失败，且方向不同（删 isolate、改 persistent 行 config、注入组）。按工作规则第十五/二十原则，这属于「试过多种样本都失败」的宿主管线缺陷，不是本插件能修的 patch 问题，故写成已知边界，不再继续猜。
+
+### 替代（不依赖 PTY）
+ultra_sh 的 background: true 配合 action: "list" / "logs" / "wait" / "kill" 提供跨调用的持久进程：后台启动、分次取增量输出、按需等待或终止，覆盖「长时间跑、分次读输出、随时终止」的用途，且不依赖 @deepseek-ai/dsh-terminal。
+
+### 说明
+- 覆盖 preset-minimal 的注释里保留了回滚命令与原因（work/tmp/cordis.patch.yml.bak*），避免以后误判成插件 bug。
+- 0.5.9 的 patch 内容与 0.5.8 相同（只加诊断与文档），不改变工具面。
+
 ## 0.5.8 — 2026-12-10
 
 0.5.7 把 minimal 的 `broken` 归因到 `isolate: { terminals: true }`。这一版用两次实验推翻它，并给出真正生效的修法。
