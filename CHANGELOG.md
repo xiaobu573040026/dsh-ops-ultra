@@ -1,5 +1,21 @@
 # 更新日志
 
+## 0.5.6 — 2026-12-10
+
+0.5.5 找到「UI 只画两个」的组装断点；这一版把它修好了，并复盘出真正的根因链。
+
+### 修复
+- **内置「PTC」「极简」两张卡回到选择器**：根因不是注册层、不是 preset 定义，而是 profile 的 `cordis.patch.yml` 里 `- id: ui-settings` 被写成 `config: enabled: false`。`dsh-client-ui-agent-preset` 的 `DeveloperToolsPreference` 读 `ui-settings.enabled`（schema 默认 true，但 `getSnapshot()` 写的是 `value?.enabled ?? false`），服务被禁用时恒 false；`AgentPresetSection` 的过滤行 `developerTools || !requiresCodingTools(row)` 于是把 `ptc`、`minimal` 两张卡滤掉（源码注释原文 "off hides the built-in PTC and Minimal cards"）。改为 `enabled: true` 后四张内置卡全部出现。
+- **`selectedDefault` 归位**：同一 patch 的 `agent-preset-registry` 在 0.5.5 的调试中被写成 `selectedDefault: ops-ultra-ptc`（会覆盖 registry 的 `default: standard`）。改回 `standard`，`compositions` 里 `standard.isDefault` 恢复 `true`、`ops-ultra-ptc` 恢复 `false`。
+
+### 已知问题（上游，非本插件）
+- 内置「极简」卡显示加载失败：`persistent-pwsh (@deepseek-ai/dsh-tool-pwsh-persistent): waiting for terminals`。同一时刻 `optional-terminal-panel` 也在 `pending (waiting for service: terminals)`，是组装 minimal（9 行）时全局 `terminals` 尚未就绪的时序问题；本插件不向任何 preset row 注入 `terminals` 依赖，也不改变内置定义。
+
+### 说明
+- `ultra_doctor` 增加 `inventory` 字段（尝试 `compositionInventory()` 的 presets/rows 明细）；实测该服务对 host 暴露的视图里 `presets` 为空数组，字段保留但暂无数据。
+
+---
+
 ## 0.5.5 — 2026-12-09
 
 接着 0.5.4 继续追「内置预设只剩两个」。上一版只能说清「注册层有 5 个」，说不清「为什么 UI 只画两个」—— 这次找到了组装层的断点。
