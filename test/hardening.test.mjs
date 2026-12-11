@@ -7,6 +7,8 @@ import { encodingAction } from "../lib/tools/encoding.js";
 import { envAction } from "../lib/tools/env.js";
 import { graphAction } from "../lib/tools/graph.js";
 import { withBase } from "../lib/core/paths.js";
+import { regexAction } from "../lib/tools/regex.js";
+import { writeAction } from "../lib/tools/files.js";
 
 let seq = 0;
 function tmpDir(prefix) {
@@ -117,4 +119,57 @@ test("env: 敏感路径默认脱敏，verbose 才给全路径", () => {
   assert.ok(v.envPaths && typeof v.envPaths === "object");
   assert.equal(typeof v.processCwd, "string");
   assert.equal(v.processCwd, v.cwd, "两个字段同值，避免读者把 profile 目录当成工作区");
+});
+
+// ---------- 0.5.10 加固：灾难回溯预检 + 写前快照 ----------
+
+test("regex: 嵌套量词被标成 nested-quantifier", async () => {
+  const r = await regexAction({ pattern: "(a+)+", path: "./lib/tools/codec.js", limit: 1 });
+  assert.equal(r.risk, "nested-quantifier");
+  const r2 = await regexAction({ pattern: "(?:x+)+y", path: "./lib/tools/codec.js", limit: 1 });
+  assert.equal(r2.risk, "nested-quantifier");
+});
+
+test("regex: 重叠分支加量词被标成 overlapping-alternation", async () => {
+  const r = await regexAction({ pattern: "(a|aa)+", path: "./lib/tools/codec.js", limit: 1 });
+  assert.equal(r.risk, "overlapping-alternation");
+});
+
+test("regex: 普通模式不误报风险", async () => {
+  for (const p of ["\\d+", "(abc)+", "^foo$"]) {
+    const r = await regexAction({ pattern: p, path: "./lib/tools/codec.js", limit: 1 });
+    assert.equal(r.risk, null, p);
+  }
+});
+
+test("write: 新建文件不产生快照", async () => {
+  const dir = tmpDir("nobak");
+  try {
+    const r = await writeAction({ action: "write", path: "a.txt", content: "v1", cwd: dir });
+    assert.equal(r.ok, true);
+    assert.equal(r.files[0].backupPath, null);
+    assert.equal(fs.readFileSync(path.join(dir, "a.txt"), "utf8"), "v1");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("write: backup:true 覆盖前留下原内容，快照落在 .ops-ultra/backups", async () => {
+  const dir = tmpDir("bak");
+  try {
+    fs.writeFileSync(path.join(dir, "b.txt"), "old-content", "utf8");
+    const r = await writeAction({ action: "write", path: "b.txt", content: "new-content", cwd: dir, backup: true });
+    assert.equal(r.ok, true);
+    assert.ok(r.files[0].backupPath, "应当返回 backupPath");
+    assert.match(r.files[0].backupPath, /^\.ops-ultra\/backups\/b\.txt\./);
+    assert.equal(fs.readFileSync(path.join(dir, r.files[0].backupPath), "utf8"), "old-content");
+    assert.equal(fs.readFileSync(path.join(dir, "b.txt"), "utf8"), "new-content");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("write: backup:true 但原文件不存在时不报错", async () => {
+  const dir = tmpDir("bakfresh");
+  try {
+    const r = await writeAction({ action: "write", path: "c.txt", content: "fresh", cwd: dir, backup: true });
+    assert.equal(r.ok, true);
+    assert.equal(r.files[0].backupPath, null);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });

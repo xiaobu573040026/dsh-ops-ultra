@@ -218,8 +218,8 @@ test("index: safeTool 把抛错与 undefined 都转成无损 JSON", async () => 
   assert.deepEqual(await ok.execute({}), { ok: true, n: 1 });
 });
 
-test("index: 36 个工具都有 render 且参数声明指向真实字段", () => {
-  assert.equal(TOOLS.length, 36);
+test("index: 37 个工具都有 render 且参数声明指向真实字段", () => {
+  assert.equal(TOOLS.length, 37);
   for (const t of TOOLS) {
     assert.equal(typeof t.output.schema, "object", t.name);
     assert.equal(typeof t.output.render, "function", t.name);

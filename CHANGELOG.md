@@ -1,5 +1,31 @@
 # 更新日志
 
+## 0.5.10 — 2026-12-12
+
+本版是「外部生态拆解 → 补短板」的第一轮：扫了 443+ 个社区 DSH 插件与 `dsh-toolkit` 十件套（723 用例），挑出三项成本低、价值高的加固落地，其余写进 [`docs/ecosystem-scan.md`](docs/ecosystem-scan.md) 的可吸收清单。
+
+### 新增 `ultra_codec`
+- base64 / base64url / url / hex 编解码 + uuid 生成；不读写文件、不联网、零依赖。
+- 严格校验：base64 字符集与 4 倍数（Node 解码器会静默丢非法字符，这里先预检）、hex 偶数长度、url 捕获 URIError。
+- 空串是合法输入（空 base64 解码成空串），只有 undefined/null 才算缺失 —— 这条在首轮测试里被自己的用例抓出来并修正。
+
+### 加固 `ultra_regex`：灾难回溯形态预检
+- 它在主进程用 `new RegExp` + `exec`（`lib/tools/regex.js:147,185`），JS 没有正则执行超时；`(a+)+$` 这类嵌套量词会卡死 DSH 事件循环。
+- 新增 `backtrackRisk()`：编译前识别 `nested-quantifier`（括号内含量词、括号外再接量词）与 `overlapping-alternation`（`(a|aa)+`），结果回 `risk` 字段。
+- 只提示不阻断（阻断会误杀合法模式）；完整 worker 硬超时隔离留作后续。
+
+### 加固 `ultra_write`：写前快照
+- 新增 `backup: true`：写盘前把原文件复制到 `<root>/.ops-ultra/backups/<name>.<ISO>.bak`，返回 `backupPath`。
+- 与 `expectedRevision` 互补：冲突检测管并发覆盖，快照管「我自己改坏了想回滚」。新建文件不产生快照。
+
+### 修复
+- `test/hardening.test.mjs` 曾被 content 模式整体覆盖，误删了 0.2.7 的 7 条加固回归；已从 git 恢复，新用例改为追加（现共 13 条）。
+- README / docs/ops-parity 里写死的「36 个工具」更新为 37。
+
+### 验证
+- `npm test` **154 / 154**、`node test/ops-parity.mjs` 98 / 98、`npm run check` 通过。
+- 工具数 36 → 37（新增 ultra_codec）。
+
 ## 0.5.9 — 2026-12-10
 
 0.5.8 修好了极简模式的 broken。这一版补上「为什么持久 shell 修不回来」的诊断通道与结论，并明确给出替代。

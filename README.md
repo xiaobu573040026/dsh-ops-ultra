@@ -2,9 +2,9 @@
 
 给 DeepSeekRuntime 补手脚：**文件批处理与分段读、diff/stat、正则与 AST 改写、结构化数据、进程与端口、数据库、归档、文档、OCR、剪贴板、通知、证书、命令执行与后台作业**，外加一层**跨工具写入治理**（写者锁 + 审计 + 自检）。
 
-零常驻进程 —— 不拉起 MCP 子进程、不占端口；36 个工具全部由本包自己实现，不依赖任何已卸载的插件。
+零常驻进程 —— 不拉起 MCP 子进程、不占端口；37 个工具全部由本包自己实现，不依赖任何已卸载的插件。
 
-> **当前版本 0.5.3**（2026-12-09）· 验证状态：`npm test` 140/140，`node test/ops-parity.mjs` 98/98 条 OPS 语义断言，`node test/smoke-all.mjs` 36 个工具 pass=33 / fail=0（另 2 个缺 OCR/文档引擎、1 个为避免弹通知而跳过）。逐条明细见 [CHANGELOG.md](CHANGELOG.md)，与 OPS 的差异见 [docs/ops-parity.md](docs/ops-parity.md)。
+> **当前版本 0.5.10**（2026-12-12）· 验证状态：`npm test` 154/154，`node test/ops-parity.mjs` 98/98 条 OPS 语义断言，`node test/smoke-all.mjs` 37 个工具 pass=33 / fail=0（另 2 个缺 OCR/文档引擎、1 个为避免弹通知而跳过）。逐条明细见 [CHANGELOG.md](CHANGELOG.md)，与 OPS 的差异见 [docs/ops-parity.md](docs/ops-parity.md)。
 
 ## 为什么还需要它
 
@@ -17,7 +17,7 @@
 
 不重复造的部分同样清楚：DSH 官方的 `read`/`write`/`edit`/`glob`/`grep`/`pwsh`/`bash_session` 是轻量单文件原语，日常用它更快；需要批量、分段、分页、结构化输出、dry-run 预览、大输出落盘时，才用这里的对应工具。
 
-## 36 个工具
+## 37 个工具
 
 ### 文件与批处理（对应 OPS 的 ops_read_files / ops_inspect_local_file / ops_write_file / ops_edit_file / ops_stat / ops_diff / ops_batch / ops_copy / ops_move / ops_remove）
 
@@ -45,6 +45,7 @@
 | `ultra_graph` | 模块依赖图：JS/TS/Python 的 import 关系、循环依赖、孤儿文件、枢纽文件、外部包统计 | Node 内置 |
 | `ultra_regex` | 跨文件正则搜索与替换，预览带首处前后对照，写盘走临时文件 + rename | Node 内置 |
 | `ultra_encoding` | 编码与行尾：BOM/utf8/utf16le/binary 探测，crlf/lf/mixed 统计，单文件转换带备份 | Node 内置 |
+| `ultra_codec` | 文本编解码：base64 / base64url / url / hex / uuid，严格校验、零依赖 | Node 内置 |
 | `ultra_git` | status/log/diff/blame/branch/show/conflict/stash/remote/tag 一次拿到结构化结果 | git |
 | `ultra_http` | HTTP 探测：状态码、重定向、响应头、耗时 | Node 内置 fetch |
 | `ultra_net` | 监听端口与占用进程、host:port 连通性探测 | netstat / ss |
@@ -266,7 +267,7 @@ npm test        # 140 项断言：执行器、能力探测、AST、正则、结�
 node test/ops-parity.mjs  # 98 项 OPS 语义对齐断言：写/读/改/查/比/跑逐条对行为，不是「能跑就算过」
 npm run check   # 语法检查
 npm run smoke      # 后端冒烟：能力探测、AST 搜索、git、端口、哈希、锁
-npm run smoke:all  # 36 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
+npm run smoke:all  # 37 个工具逐个调用 execute，打印 PASS / EXPECTED-MISS / SKIP 表（不依赖宿主，也不依赖外网）
 ```
 
 ## 许可

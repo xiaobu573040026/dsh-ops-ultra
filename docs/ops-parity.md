@@ -54,7 +54,7 @@
 cd projects/ops-ultra
 npm test                    # 140 项断言：140 pass / 0 fail
 node test/ops-parity.mjs    # 98 项 OPS 语义对齐断言：98 pass / 0 fail
-node test/smoke-all.mjs     # 36 个工具逐个 execute，打印 PASS / EXPECTED-MISS / SKIP
+node test/smoke-all.mjs     # 37 个工具逐个 execute，打印 PASS / EXPECTED-MISS / SKIP
 ```
 
 `ops-parity.mjs` 的断言不是「调通就行」，每条都对着一个具体行为：`revision 不匹配拒写`、`命中不唯一则整体失败`、`dryRun 不覆盖磁盘`、`预检拦下已存在/同目标/相对 root`、`前缀裁剪只走子目录`、`GB18030 默认拒写`、`UTF-16 不解码成文本`、`大输出 spill 只回头尾`。
